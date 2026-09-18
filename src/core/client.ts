@@ -1,6 +1,7 @@
 import { assetUrl, convertAssets, signedUrl, srcset } from './assets.js'
 import { ResponseCache } from './cache.js'
 import { errorFromResponse } from './errors.js'
+import { applyVars, type Missing, type Vars } from './interpolate.js'
 import { assertKey, assertPrefix } from './keys.js'
 import { basicAuth } from './auth.js'
 import { deliveryUrl, requestWithRetry } from './transport.js'
@@ -12,6 +13,10 @@ export interface GetOptions {
   at?: string | Date
   /** How many levels of `{ $ref }` to inline, 0 to 5. */
   refs?: number
+  /** Values for `{{ variables }}` in the body (spec §6.1). */
+  vars?: Vars
+  /** What an unknown variable becomes; `keep` by default. */
+  missing?: Missing
 }
 
 export interface ListOptions {
@@ -27,6 +32,10 @@ export interface WalkOptions extends ListOptions {
   refs?: number
   /** Documents in flight at once; default 4. */
   concurrency?: number
+  /** Values for `{{ variables }}`, applied to every document the walk yields. */
+  vars?: Vars
+  /** What an unknown variable becomes; `keep` by default. */
+  missing?: Missing
 }
 
 /** A listing answers one level unless told otherwise; a walk means everything below. */
@@ -105,7 +114,10 @@ export function createClient(config: QuilletConfig, deps: ClientDependencies = {
       refs: options.refs ?? config.refs,
     })
     const doc = await read<Document<T>>(url, at === undefined)
-    return { ...doc, content: convertAssets(doc.content, config.assets) }
+    const converted: Document<T> = { ...doc, content: convertAssets(doc.content, config.assets) }
+    return options.vars
+      ? applyVars(converted, options.vars, { missing: options.missing })
+      : converted
   }
 
   async function list(prefix = '', options: ListOptions = {}): Promise<Listing> {
@@ -122,7 +134,7 @@ export function createClient(config: QuilletConfig, deps: ClientDependencies = {
   }
 
   async function* walk<T>(prefix = '', options: WalkOptions = {}): AsyncGenerator<WalkEntry<T>> {
-    const { refs, concurrency = 4, depth = WALK_DEPTH, ...listOptions } = options
+    const { refs, concurrency = 4, depth = WALK_DEPTH, vars, missing, ...listOptions } = options
     const listing = await list(prefix, { ...listOptions, depth })
     const items = listing.items
     // Started in listing order, consumed in listing order: a queue bounded by
@@ -132,7 +144,13 @@ export function createClient(config: QuilletConfig, deps: ClientDependencies = {
     const start = () => {
       if (next >= items.length) return
       const item = items[next++]
-      const promise = get<T>(item.key, { locale: listOptions.locale, at: listOptions.at, refs })
+      const promise = get<T>(item.key, {
+        locale: listOptions.locale,
+        at: listOptions.at,
+        refs,
+        vars,
+        missing,
+      })
       // Attaching a handler now keeps a later failure from being reported as an
       // unhandled rejection while an earlier one is still being awaited.
       promise.catch(() => {})
