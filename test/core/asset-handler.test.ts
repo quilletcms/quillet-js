@@ -49,6 +49,37 @@ describe('createAssetHandler', () => {
     expect(calls[0].headers.get('if-none-match')).toBe('"sha"')
   })
 
+  it('forwards If-Range, which a resumed download sends with its Range', async () => {
+    const { handle, calls } = setup(() =>
+      bytes('ng', { status: 206, headers: { 'content-range': 'bytes 1-2/3' } }),
+    )
+    const res = await handle(
+      new Request(`https://site.test/media/${ID}`, {
+        headers: { range: 'bytes=1-2', 'if-range': '"sha"' },
+      }),
+    )
+    expect(res.status).toBe(206)
+    expect(calls[0].headers.get('if-range')).toBe('"sha"')
+    expect(calls[0].headers.get('range')).toBe('bytes=1-2')
+  })
+
+  it('answers a 304 without a Content-Length, since it carries no body', async () => {
+    const { handle } = setup(
+      () =>
+        new Response(null, {
+          status: 304,
+          headers: { etag: '"sha"', 'content-length': '9', 'content-type': 'image/png' },
+        }),
+    )
+    const res = await handle(
+      new Request(`https://site.test/media/${ID}`, { headers: { 'if-none-match': '"sha"' } }),
+    )
+    expect(res.status).toBe(304)
+    expect(res.headers.get('etag')).toBe('"sha"')
+    expect(res.headers.get('content-length')).toBeNull()
+    expect(res.body).toBeNull()
+  })
+
   it('forwards the serving headers, rewrites Cache-Control to private, and streams the body', async () => {
     const { handle } = setup(() => bytes('png-bytes'))
     const res = await handle(new Request(`https://site.test/media/${ID}`))
