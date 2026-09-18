@@ -19,7 +19,8 @@ export interface GenerateTypesOptions {
   config?: Pick<QuilletConfig, 'apiUrl' | 'project' | 'env'>
 }
 
-function managementAuth(env: NodeJS.ProcessEnv): string {
+/** The header, and the secret alongside it so an error can be scrubbed of it. */
+function managementAuth(env: NodeJS.ProcessEnv): { authorization: string; secret: string } {
   const raw = env.QUILLET_MANAGEMENT_KEY
   const at = raw?.indexOf(':') ?? -1
   if (!raw || at <= 0 || at === raw.length - 1) {
@@ -27,7 +28,8 @@ function managementAuth(env: NodeJS.ProcessEnv): string {
       'Type generation needs QUILLET_MANAGEMENT_KEY set to "keyId:secret" of a cli key that holds content:read. It reads the management API, which a delivery key cannot.',
     )
   }
-  return basicAuth(raw.slice(0, at), raw.slice(at + 1))
+  const secret = raw.slice(at + 1)
+  return { authorization: basicAuth(raw.slice(0, at), secret), secret }
 }
 
 /** Spec §7.1: `GET …/types` with the management key, written only when it changed. */
@@ -37,7 +39,7 @@ export async function generateTypes(
   const env = options.env ?? process.env
   const fetchImpl = options.fetch ?? globalThis.fetch
   const config = options.config ?? loadConfig({}, { cwd: options.cwd, env, requireKey: false })
-  const authorization = managementAuth(env)
+  const { authorization, secret } = managementAuth(env)
   const out = resolve(options.cwd ?? process.cwd(), options.out)
 
   const url = new URL(
@@ -56,7 +58,7 @@ export async function generateTypes(
 
   const res = await fetchImpl(url, { headers })
   if (res.status === 304) return { changed: false, out }
-  if (!res.ok) throw await errorFromResponse(res)
+  if (!res.ok) throw await errorFromResponse(res, secret)
   const body = await res.text()
   const etag = res.headers.get('etag') ?? ''
   mkdirSync(dirname(out), { recursive: true })
