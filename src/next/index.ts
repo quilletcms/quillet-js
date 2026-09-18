@@ -26,9 +26,22 @@ export function tagsFor(url: URL, project: string, env: string): string[] {
   return base
 }
 
+/** A document read or a listing — the only two answers worth storing, and the only two that are JSON. */
+function isRead(url: URL): boolean {
+  return url.pathname.includes('/content/') || url.pathname.endsWith('/list')
+}
+
 /**
- * Wraps a fetch so Next's data cache stores every read for `revalidate`
- * seconds under its tags, and never stores a pinned `at=` read.
+ * Wraps a fetch so Next's data cache stores every content read and listing for
+ * `revalidate` seconds under its tags.
+ *
+ * Nothing else goes in. The same fetch carries the asset proxy's byte
+ * requests, and those must not be stored: the data cache would hold a private
+ * file's bytes where a later reader could be served them, it caps what it
+ * keeps, and it cannot represent a `Range` answer or a 304 faithfully. So an
+ * asset request — and a pinned `at=` read, which asks for one instant and
+ * would be wrong the moment it were reused — is fetched `no-store`, with no
+ * `next` at all.
  */
 export function withNextCache(
   fetchImpl: typeof fetch,
@@ -39,13 +52,16 @@ export function withNextCache(
   return ((input: RequestInfo | URL, init: NextInit = {}) => {
     const href = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
     const url = new URL(href)
-    if (url.searchParams.has('at')) return fetchImpl(input, { ...init, cache: 'no-store' })
+    const { next: caller, ...rest } = init
+    if (!isRead(url) || url.searchParams.has('at')) {
+      return fetchImpl(input, { ...rest, cache: 'no-store' })
+    }
     // Typed as NextInit rather than passed as a literal: `next` is Next's own
     // addition to RequestInit, which the DOM types this package builds against
     // do not know about.
     const cached: NextInit = {
-      ...init,
-      next: { ...init.next, tags: tagsFor(url, project, env), revalidate },
+      ...rest,
+      next: { ...caller, tags: tagsFor(url, project, env), revalidate },
     }
     return fetchImpl(input, cached)
   }) as typeof fetch

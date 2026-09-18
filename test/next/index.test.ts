@@ -56,6 +56,42 @@ describe('withNextCache', () => {
   })
 })
 
+describe('withNextCache keeps everything but reads out of the data cache', () => {
+  it('never caches asset bytes', async () => {
+    const { fetch, calls } = fakeFetch(() => new Response('png'))
+    const wrapped = withNextCache(fetch, 'acme', 'main')
+    await wrapped('https://cms.test/d/v1/acme/assets/pub7aaaaaaaaaaaaaaaaaaaaaa?w=320')
+    expect(calls[0].init.cache).toBe('no-store')
+    expect((calls[0].init as { next?: unknown }).next).toBeUndefined()
+  })
+
+  it('merges a caller-supplied next on a read, and its own tags win', async () => {
+    const { fetch, calls } = fakeFetch(() => jsonResponse(document))
+    const wrapped = withNextCache(fetch, 'acme', 'main')
+    await wrapped('https://cms.test/d/v1/acme/main/content/docs/intro', {
+      next: { tags: ['mine'] },
+    } as RequestInit)
+    const init = calls[0].init as { next?: { tags: string[]; revalidate: number | false } }
+    expect(init.next?.tags).toEqual(['quillet', 'quillet:acme/main', 'quillet:docs/intro'])
+    expect(init.next?.revalidate).toBe(60)
+  })
+})
+
+describe('assetRoute over a quilletNext client', () => {
+  it('fetches the bytes with no-store, so no private byte lands in the data cache', async () => {
+    const { fetch, calls } = fakeFetch(
+      () => new Response('png', { headers: { 'content-type': 'image/png' } }),
+    )
+    const q = quilletNext({ fetch }, { cwd: '/', env })
+    const { GET } = assetRoute(q)
+    const res = await GET(new Request('https://site.test/media/prv7bbbbbbbbbbbbbbbbbbbbbb'))
+    expect(res.status).toBe(200)
+    expect(calls[0].url).toBe('https://cms.test/d/v1/acme/assets/prv7bbbbbbbbbbbbbbbbbbbbbb')
+    expect(calls[0].init.cache).toBe('no-store')
+    expect((calls[0].init as { next?: unknown }).next).toBeUndefined()
+  })
+})
+
 describe('quilletNext', () => {
   it('turns the in-memory store off and tags requests', async () => {
     const { fetch, calls } = fakeFetch(() => jsonResponse(document, { headers: { etag: 'W/"1"' } }))
