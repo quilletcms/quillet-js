@@ -86,6 +86,24 @@ describe('readConfigFile', () => {
       /QUILLET_KEY_ID and QUILLET_KEY_SECRET/,
     )
   })
+  it("ignores the CLI's sync section", () => {
+    const root = dir({
+      '.quilletrc':
+        '{ "project": "acme", "sync": { "contentDir": "content", "scope": [{ "prefix": "docs/" }] } }',
+    })
+    expect(readConfigFile(join(root, '.quilletrc'), {})).toEqual({ project: 'acme' })
+    const withUnknown = dir({
+      '.quilletrc':
+        '{ "sync": { "contentDir": "content", "scope": [{ "prefix": "docs/" }] }, "nope": true }',
+    })
+    expect(() => readConfigFile(join(withUnknown, '.quilletrc'), {})).toThrow(/nope/)
+    const withVar = dir({
+      '.quilletrc':
+        '{ "project": "acme", "sync": { "contentDir": "${CLI_ONLY_VAR}", "scope": [] } }',
+    })
+    expect(readConfigFile(join(withVar, '.quilletrc'), {})).toEqual({ project: 'acme' })
+  })
+
   it('refuses unknown keys and invalid JSON', () => {
     expect(() =>
       readConfigFile(join(dir({ '.quilletrc': '{ "apiURL": "x" }' }), '.quilletrc'), {}),

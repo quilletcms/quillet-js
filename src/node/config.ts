@@ -42,6 +42,12 @@ const FILE_KEYS = new Set([
   'assets',
   'retry',
 ])
+/**
+ * The Quillet CLI shares `.quilletrc` with the SDK and stores its own settings
+ * under this key. The SDK accepts it, so the two tools can share one file, but
+ * ignores its contents entirely — they are the CLI's business, not the SDK's.
+ */
+const CLI_KEYS = new Set(['sync'])
 const ASSET_KEYS = new Set(['mode', 'path', 'proxyPublic', 'maxAge'])
 /** The API's own slug shape, for `project` and `env`. */
 const SLUG = /^[a-z0-9][a-z0-9-]*$/
@@ -118,13 +124,18 @@ export function readConfigFile(path: string, env: NodeJS.ProcessEnv): ConfigOver
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
     throw new ConfigError(`${file} must hold one object`)
   }
-  const object = substitute(raw, env, file) as Record<string, unknown>
+  // Dropped before substitution: a `${VAR}` the CLI's section relies on is the
+  // CLI's to resolve, and must not fail a site that never reads it.
+  const own = Object.fromEntries(
+    Object.entries(raw as Record<string, unknown>).filter(([k]) => !CLI_KEYS.has(k)),
+  )
+  const object = substitute(own, env, file) as Record<string, unknown>
   if ('key' in object) {
     throw new ConfigError(
       `key.id and key.secret belong in QUILLET_KEY_ID and QUILLET_KEY_SECRET, not in ${basename(file)}`,
     )
   }
-  const unknown = Object.keys(object).filter((k) => !FILE_KEYS.has(k))
+  const unknown = Object.keys(object).filter((k) => !FILE_KEYS.has(k) && !CLI_KEYS.has(k))
   if (unknown.length) {
     throw new ConfigError(`${file} has unknown keys: ${unknown.join(', ')}`)
   }

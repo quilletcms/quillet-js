@@ -36,6 +36,9 @@ A `quillet.config.{js,mjs,ts}` module is loaded **synchronously**, so `quillet()
 module top level — which means the config module itself cannot use top-level `await`, and a `.ts`
 one needs a Node that strips types natively (22.18+, or 26).
 
+The Quillet CLI shares this same `.quilletrc` file, storing its own settings under a top-level
+`sync` key that the SDK leaves untouched.
+
 ## Read
 
 ```ts
@@ -78,11 +81,11 @@ gives you the API's own signed URL when you want it, and `q.assets.srcset(asset)
 Who may see a private file is your decision: check the reader's session in the route before
 calling the handler.
 
-One prerequisite on the CMS side: proxying a _private_ file needs a Quillet release whose asset
-bytes route accepts a delivery key holding `assets:private` (the CMS design
-`2026-09-18-quillet-asset-bytes-by-key-design.md`). Until your CMS has that release, a private file
-answers 404 through the proxy and `assets.mode: 'signed'` is the option that works. Public files
-proxy fine on any release.
+One prerequisite on the CMS side: proxying a _private_ file needs a Quillet CMS at or after
+[quilletcms/quillet-cms#5](https://github.com/quilletcms/quillet-cms/pull/5) (merged 2026-09-19),
+which lets the bytes route open a private file for a delivery key holding `assets:private`. On an
+older CMS a private file answers 404 through the proxy, and `assets.mode: 'signed'` is the option
+that works there. Public files proxy fine on any release.
 
 ## Variables and Markdown
 
