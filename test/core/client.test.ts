@@ -1,0 +1,228 @@
+import { describe, expect, it } from 'vitest'
+import { ResponseCache } from '../../src/core/cache.js'
+import { createClient } from '../../src/core/client.js'
+import { NotFoundError, RateLimitedError, UnauthorizedError } from '../../src/core/errors.js'
+import { fakeFetch, jsonResponse, sequence } from '../helpers/fake-fetch.js'
+import { testConfig } from '../helpers/config.js'
+import document from '../fixtures/document.json' with { type: 'json' }
+import listing from '../fixtures/listing.json' with { type: 'json' }
+
+const docFor = (key: string) => ({ ...document, key })
+
+describe('get', () => {
+  it('requests the content route with basic auth, locale and refs, and converts assets', async () => {
+    const { fetch, calls } = fakeFetch(() => jsonResponse(document, { headers: { etag: 'W/"1"' } }))
+    const q = createClient(testConfig({ locale: 'en-US', fetch }))
+    const doc = await q.get<{ brochure: { url: string; originUrl: string } }>('landing/hero', {
+      locale: 'de-DE',
+    })
+    expect(calls[0].url).toBe(
+      'https://cms.test/d/v1/acme/main/content/landing/hero?locale=de-DE&refs=3',
+    )
+    expect(calls[0].headers.get('authorization')).toBe(
+      `Basic ${Buffer.from('app_test:s3cret').toString('base64')}`,
+    )
+    expect(doc.content.brochure.url).toBe(`/media/${document.content.brochure.id}`)
+    expect(doc._meta.version).toBe(4)
+  })
+
+  it('refuses a bad key before any request', async () => {
+    const { fetch, calls } = fakeFetch(() => jsonResponse(document))
+    const q = createClient(testConfig({ fetch }))
+    await expect(q.get('Bad Key')).rejects.toMatchObject({ code: 'invalid_key' })
+    expect(calls).toHaveLength(0)
+  })
+
+  it('sends If-None-Match on the second read and answers a 304 from the store', async () => {
+    const { fetch, calls } = fakeFetch(
+      sequence(
+        () => jsonResponse(document, { headers: { etag: 'W/"1"' } }),
+        () => new Response(null, { status: 304, headers: { etag: 'W/"1"' } }),
+      ),
+    )
+    const q = createClient(testConfig({ fetch }))
+    const first = await q.get('landing/hero')
+    const second = await q.get('landing/hero')
+    expect(calls[1].headers.get('if-none-match')).toBe('W/"1"')
+    expect(second).toEqual(first)
+  })
+
+  it('serves from the store without a request inside the ttl', async () => {
+    let now = 0
+    const { fetch, calls } = fakeFetch(() => jsonResponse(document, { headers: { etag: 'W/"1"' } }))
+    const q = createClient(testConfig({ fetch, cache: { ttl: 60 } }), {
+      cache: new ResponseCache(1000, () => now),
+    })
+    await q.get('landing/hero')
+    await q.get('landing/hero')
+    expect(calls).toHaveLength(1)
+    now = 61_000
+    await q.get('landing/hero')
+    expect(calls).toHaveLength(2)
+    expect(calls[1].headers.get('if-none-match')).toBe('W/"1"')
+  })
+
+  it('never caches an at= read, in either direction', async () => {
+    const { fetch, calls } = fakeFetch(() => jsonResponse(document, { headers: { etag: 'W/"1"' } }))
+    const q = createClient(testConfig({ fetch, cache: { ttl: 60 } }))
+    await q.get('landing/hero', { at: new Date('2026-03-15T00:00:00Z') })
+    await q.get('landing/hero', { at: '2026-03-15T00:00:00.000Z' })
+    expect(calls).toHaveLength(2)
+    expect(calls[0].url).toContain('at=2026-03-15T00%3A00%3A00.000Z')
+    expect(calls[1].headers.get('if-none-match')).toBeNull()
+  })
+
+  it('does nothing with the store when it is disabled', async () => {
+    const { fetch, calls } = fakeFetch(() => jsonResponse(document, { headers: { etag: 'W/"1"' } }))
+    const q = createClient(testConfig({ fetch }), { cache: null })
+    await q.get('landing/hero')
+    await q.get('landing/hero')
+    expect(calls).toHaveLength(2)
+    expect(calls[1].headers.get('if-none-match')).toBeNull()
+  })
+
+  it('maps errors and retries 429 with the secret redacted', async () => {
+    const notFound = fakeFetch(() =>
+      jsonResponse({ error: 'not_found', message: 'No.' }, { status: 404 }),
+    )
+    await expect(
+      createClient(testConfig({ fetch: notFound.fetch })).get('x'),
+    ).rejects.toBeInstanceOf(NotFoundError)
+
+    const denied = fakeFetch(() =>
+      jsonResponse({ error: 'unauthorized', message: 'Key s3cret bad' }, { status: 401 }),
+    )
+    const deniedErr: unknown = await createClient(testConfig({ fetch: denied.fetch }))
+      .get('x')
+      .catch((e: unknown) => e)
+    expect(deniedErr).toBeInstanceOf(UnauthorizedError)
+    expect((deniedErr as Error).message).toBe('Key [redacted] bad')
+
+    const limited = fakeFetch(() =>
+      jsonResponse(
+        { error: 'rate_limited', message: 'Slow.' },
+        { status: 429, headers: { 'retry-after': '0' } },
+      ),
+    )
+    await expect(
+      createClient(testConfig({ fetch: limited.fetch, retry: { attempts: 1 } })).get('x'),
+    ).rejects.toBeInstanceOf(RateLimitedError)
+    expect(limited.calls).toHaveLength(2)
+  })
+})
+
+describe('list and tree', () => {
+  it('requests the list route with prefix, depth and tags', async () => {
+    const { fetch, calls } = fakeFetch(() => jsonResponse(listing))
+    const q = createClient(testConfig({ fetch }))
+    const got = await q.list('docs/', { depth: 2, tags: ['a', 'b'], locale: 'en-US' })
+    expect(calls[0].url).toBe(
+      'https://cms.test/d/v1/acme/main/list?prefix=docs%2F&locale=en-US&depth=2&tags=a%2Cb',
+    )
+    expect(got.items).toHaveLength(3)
+  })
+
+  it('lists the whole environment with no prefix parameter', async () => {
+    const { fetch, calls } = fakeFetch(() => jsonResponse({ ...listing, prefix: '' }))
+    await createClient(testConfig({ fetch })).list()
+    expect(calls[0].url).toBe('https://cms.test/d/v1/acme/main/list')
+  })
+
+  it('nests folders and items into a tree ordered by order then path', async () => {
+    const { fetch } = fakeFetch(() => jsonResponse(listing))
+    const tree = await createClient(testConfig({ fetch })).tree('docs/')
+    expect(tree.path).toBe('docs/')
+    expect(tree.title).toBe('Docs')
+    expect(tree.items.map((i) => i.key)).toEqual(['docs/intro'])
+    expect(tree.children.map((c) => c.path)).toEqual(['docs/reference/', 'docs/guides/'])
+    expect(tree.children[0].items[0].key).toBe('docs/reference/api')
+    expect(tree.children[1].description).toBeNull()
+  })
+})
+
+describe('walk', () => {
+  it('yields every item with its document in listing order, at most `concurrency` in flight', async () => {
+    let inFlight = 0
+    let peak = 0
+    const { fetch } = fakeFetch(async (url) => {
+      if (url.pathname.endsWith('/list')) return jsonResponse(listing)
+      inFlight++
+      peak = Math.max(peak, inFlight)
+      await new Promise((r) => setTimeout(r, 5))
+      inFlight--
+      return jsonResponse(docFor(decodeURIComponent(url.pathname.split('/content/')[1])))
+    })
+    const q = createClient(testConfig({ fetch }))
+    const keys: string[] = []
+    for await (const { item, document } of q.walk('docs/', { concurrency: 2 })) {
+      expect(document.key).toBe(item.key)
+      keys.push(item.key)
+    }
+    expect(keys).toEqual(['docs/intro', 'docs/guides/start', 'docs/reference/api'])
+    expect(peak).toBeLessThanOrEqual(2)
+  })
+
+  it('asks the listing for every level below the prefix unless told a depth', async () => {
+    const { fetch, calls } = fakeFetch((url) =>
+      url.pathname.endsWith('/list')
+        ? jsonResponse({ ...listing, items: [] })
+        : jsonResponse(document),
+    )
+    const q = createClient(testConfig({ fetch }))
+    for await (const entry of q.walk('docs/')) void entry
+    expect(calls[0].url).toContain('depth=10')
+    for await (const entry of q.walk('docs/', { depth: 2 })) void entry
+    expect(calls[1].url).toContain('depth=2')
+  })
+
+  it('keeps at most `concurrency` documents pending, releasing each once yielded', async () => {
+    // Every document body is large; with concurrency 1 the generator may hold
+    // one at a time. The fake counts bodies handed out minus bodies yielded.
+    let outstanding = 0
+    let peakOutstanding = 0
+    const { fetch } = fakeFetch((url) => {
+      if (url.pathname.endsWith('/list')) return jsonResponse(listing)
+      outstanding++
+      peakOutstanding = Math.max(peakOutstanding, outstanding)
+      return jsonResponse(document)
+    })
+    const q = createClient(testConfig({ fetch }))
+    for await (const entry of q.walk('docs/', { concurrency: 1 })) {
+      outstanding--
+      void entry
+    }
+    expect(peakOutstanding).toBeLessThanOrEqual(2) // the one yielded plus the one started for it
+  })
+
+  it('stops at the first failing document and rethrows it', async () => {
+    const { fetch } = fakeFetch((url) => {
+      if (url.pathname.endsWith('/list')) return jsonResponse(listing)
+      if (url.pathname.includes('guides'))
+        return jsonResponse({ error: 'not_found', message: 'gone' }, { status: 404 })
+      return jsonResponse(document)
+    })
+    const q = createClient(testConfig({ fetch }))
+    const seen: string[] = []
+    await expect(async () => {
+      for await (const entry of q.walk('docs/')) seen.push(entry.item.key)
+    }).rejects.toBeInstanceOf(NotFoundError)
+    expect(seen).toEqual(['docs/intro'])
+  })
+})
+
+describe('invalidate', () => {
+  it('drops one key at every locale and depth, or everything', async () => {
+    const { fetch, calls } = fakeFetch(() => jsonResponse(document, { headers: { etag: 'W/"1"' } }))
+    const q = createClient(testConfig({ fetch, cache: { ttl: 600 } }))
+    await q.get('landing/hero')
+    await q.get('landing/hero', { locale: 'de-DE' })
+    await q.get('landing/hero-2')
+    q.invalidate('landing/hero')
+    await q.get('landing/hero')
+    await q.get('landing/hero-2')
+    expect(calls).toHaveLength(4)
+    q.invalidate()
+    await q.get('landing/hero-2')
+    expect(calls).toHaveLength(5)
+  })
+})
