@@ -32,6 +32,10 @@ default 0 = revalidate every read), `assets.mode` (`proxy` | `signed`), `assets.
 Environment variables `QUILLET_API_URL`, `QUILLET_PROJECT`, `QUILLET_LOCALE` and `QUILLET_CONFIG`
 (a path to the file) are also read. Code overrides env, env overrides the file.
 
+A `quillet.config.{js,mjs,ts}` module is loaded **synchronously**, so `quillet()` can be called at
+module top level — which means the config module itself cannot use top-level `await`, and a `.ts`
+one needs a Node that strips types natively (22.18+, or 26).
+
 ## Read
 
 ```ts
@@ -74,6 +78,12 @@ gives you the API's own signed URL when you want it, and `q.assets.srcset(asset)
 Who may see a private file is your decision: check the reader's session in the route before
 calling the handler.
 
+One prerequisite on the CMS side: proxying a _private_ file needs a Quillet release whose asset
+bytes route accepts a delivery key holding `assets:private` (the CMS design
+`2026-09-18-quillet-asset-bytes-by-key-design.md`). Until your CMS has that release, a private file
+answers 404 through the proxy and `assets.mode: 'signed'` is the option that works. Public files
+proxy fine on any release.
+
 ## Variables and Markdown
 
 ```ts
@@ -85,6 +95,9 @@ await renderMarkdown(doc.content) // HTML, sanitised; { allowHtml: true } keeps 
 
 `{{ name }}` and `{{ a.b }}`, nothing else. A missing variable is kept as written, or pass
 `missing: 'empty'` or `'throw'`. `get` and `walk` take `vars` and apply them to the whole body.
+
+A variable's value is inserted as-is into every string of the body, richtext HTML fields included,
+so escape anything a reader can influence before you pass it as a variable.
 
 `renderMarkdown` sanitises its output by default. `{ allowHtml: true }` turns sanitising **off**
 entirely — raw HTML in the Markdown reaches the page as written, script tags included — so pass it
