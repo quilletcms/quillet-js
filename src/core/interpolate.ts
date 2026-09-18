@@ -25,9 +25,12 @@ const PLACEHOLDER = /\\\{\{|\{\{\s*([A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0
 function lookup(vars: Vars, name: string): VarValue | undefined {
   let current: VarValue | Vars | undefined = vars
   for (const part of name.split('.')) {
-    if (current === undefined || typeof current !== 'object') return undefined
+    // `typeof null` is 'object', so null is ruled out on its own: a null step along
+    // the path is a missing variable for the caller's policy, never a crash.
+    if (current === null || current === undefined || typeof current !== 'object') return undefined
     current = current[part]
   }
+  // A null leaf needs no extra test here — `typeof null === 'object'` already answers undefined.
   return current === undefined || typeof current === 'object' ? undefined : current
 }
 

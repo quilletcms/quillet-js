@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { MissingVariableError } from '../../src/core/errors.js'
-import { applyVars, interpolate } from '../../src/core/interpolate.js'
+import { applyVars, interpolate, type Vars } from '../../src/core/interpolate.js'
 import type { Document } from '../../src/core/types.js'
 import fixture from '../fixtures/document.json' with { type: 'json' }
 
@@ -35,6 +35,14 @@ describe('interpolate', () => {
       })
       expect((e as Error).message).toBe('Variable {{ nope }} is not set (landing/hero at title)')
     }
+  })
+  it('treats a null value on the path as missing instead of crashing', () => {
+    const vars = { user: null } as unknown as Vars
+    expect(interpolate('{{ user.name }}', vars)).toBe('{{ user.name }}')
+    expect(interpolate('{{ user }}', vars)).toBe('{{ user }}')
+    expect(() => interpolate('{{ user.name }}', vars, { missing: 'throw' })).toThrow(
+      MissingVariableError,
+    )
   })
   it('keeps an escaped brace pair literal and leaves malformed placeholders alone', () => {
     expect(interpolate('use \\{{ name }} literally', { name: 'x' })).toBe(
