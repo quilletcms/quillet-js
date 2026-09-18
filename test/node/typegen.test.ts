@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { ConfigError, UnauthorizedError } from '../../src/core/errors.js'
+import { ConfigError, QuilletError, UnauthorizedError } from '../../src/core/errors.js'
 import { ETAG_HEADER_PREFIX, generateTypes } from '../../src/node/typegen.js'
 import { fakeFetch, jsonResponse } from '../helpers/fake-fetch.js'
 
@@ -61,5 +61,27 @@ describe('generateTypes', () => {
     await expect(generateTypes({ out: out(), config, env, fetch })).rejects.toBeInstanceOf(
       UnauthorizedError,
     )
+  })
+
+  it('keeps the management secret out of the error it throws', async () => {
+    const { fetch } = fakeFetch(() =>
+      jsonResponse(
+        {
+          error: 'unprocessable',
+          message: 'the key sekrit99 may not read this environment',
+          sent: { authorization: 'Basic cli_1:sekrit99' },
+        },
+        { status: 422 },
+      ),
+    )
+    const thrown: unknown = await generateTypes({
+      out: out(),
+      config,
+      env: { QUILLET_MANAGEMENT_KEY: 'cli_1:sekrit99' },
+      fetch,
+    }).catch((e: unknown) => e)
+    expect(thrown).toBeInstanceOf(QuilletError)
+    expect((thrown as Error).message).toBe('the key [redacted] may not read this environment')
+    expect(JSON.stringify((thrown as QuilletError).details)).not.toContain('sekrit99')
   })
 })
