@@ -14,21 +14,38 @@ export interface NextOptions extends LoadOptions {
   revalidate?: number | false
 }
 
-/** `quillet`, the project and environment, and the key or list prefix the URL names (spec §8). */
-export function tagsFor(url: URL, project: string, env: string): string[] {
-  const base = ['quillet', `quillet:${project}/${env}`]
-  const marker = '/content/'
-  const at = url.pathname.indexOf(marker)
-  if (at !== -1)
-    return [...base, `quillet:${decodeURIComponent(url.pathname.slice(at + marker.length))}`]
-  if (url.pathname.endsWith('/list'))
-    return [...base, `quillet:list:${url.searchParams.get('prefix') ?? ''}`]
-  return base
+interface Routes {
+  content: string
+  list: string
+}
+
+/**
+ * The two cacheable routes, spelled out in full.
+ *
+ * Anchoring on the whole prefix rather than on `/content/` anywhere in the path
+ * is what keeps a project named `content` from making the asset bytes route,
+ * `/d/v1/content/assets/<id>`, look like a document read — which would put a
+ * private file's bytes in Next's data cache under a nonsense tag.
+ */
+function routesFor(project: string, env: string): Routes {
+  const root = `/d/v1/${project}/${env}`
+  return { content: `${root}/content/`, list: `${root}/list` }
 }
 
 /** A document read or a listing — the only two answers worth storing, and the only two that are JSON. */
-function isRead(url: URL): boolean {
-  return url.pathname.includes('/content/') || url.pathname.endsWith('/list')
+function isRead(url: URL, routes: Routes): boolean {
+  return url.pathname.startsWith(routes.content) || url.pathname === routes.list
+}
+
+/** `quillet`, the project and environment, and the key or list prefix the URL names (spec §8). */
+export function tagsFor(url: URL, project: string, env: string): string[] {
+  const base = ['quillet', `quillet:${project}/${env}`]
+  const routes = routesFor(project, env)
+  if (url.pathname.startsWith(routes.content))
+    return [...base, `quillet:${decodeURIComponent(url.pathname.slice(routes.content.length))}`]
+  if (url.pathname === routes.list)
+    return [...base, `quillet:list:${url.searchParams.get('prefix') ?? ''}`]
+  return base
 }
 
 /**
@@ -49,11 +66,12 @@ export function withNextCache(
   env: string,
   revalidate: number | false = 60,
 ): typeof fetch {
+  const routes = routesFor(project, env)
   return ((input: RequestInfo | URL, init: NextInit = {}) => {
     const href = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
     const url = new URL(href)
     const { next: caller, ...rest } = init
-    if (!isRead(url) || url.searchParams.has('at')) {
+    if (!isRead(url, routes) || url.searchParams.has('at')) {
       return fetchImpl(input, { ...rest, cache: 'no-store' })
     }
     // Typed as NextInit rather than passed as a literal: `next` is Next's own

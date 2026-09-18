@@ -30,6 +30,22 @@ describe('tagsFor', () => {
       'quillet:list:',
     ])
   })
+
+  it('matches the whole route, so a project named content is not mistaken for one', () => {
+    expect(
+      tagsFor(
+        new URL('https://cms.test/d/v1/content/assets/pub7aaaaaaaaaaaaaaaaaaaaaa'),
+        'content',
+        'list',
+      ),
+    ).toEqual(['quillet', 'quillet:content/list'])
+    expect(
+      tagsFor(new URL('https://cms.test/d/v1/content/list/content/docs/intro'), 'content', 'list'),
+    ).toEqual(['quillet', 'quillet:content/list', 'quillet:docs/intro'])
+    expect(
+      tagsFor(new URL('https://cms.test/d/v1/content/list/list?prefix=docs%2F'), 'content', 'list'),
+    ).toEqual(['quillet', 'quillet:content/list', 'quillet:list:docs/'])
+  })
 })
 
 describe('withNextCache', () => {
@@ -63,6 +79,22 @@ describe('withNextCache keeps everything but reads out of the data cache', () =>
     await wrapped('https://cms.test/d/v1/acme/assets/pub7aaaaaaaaaaaaaaaaaaaaaa?w=320')
     expect(calls[0].init.cache).toBe('no-store')
     expect((calls[0].init as { next?: unknown }).next).toBeUndefined()
+  })
+
+  it('never caches asset bytes even when the project is named content', async () => {
+    const { fetch, calls } = fakeFetch(() => new Response('png'))
+    const wrapped = withNextCache(fetch, 'content', 'list')
+    await wrapped('https://cms.test/d/v1/content/assets/pub7aaaaaaaaaaaaaaaaaaaaaa')
+    expect(calls[0].init.cache).toBe('no-store')
+    expect((calls[0].init as { next?: unknown }).next).toBeUndefined()
+    await wrapped('https://cms.test/d/v1/content/list/content/docs/intro')
+    expect((calls[1].init as { next?: { tags: string[] } }).next?.tags).toContain(
+      'quillet:docs/intro',
+    )
+    await wrapped('https://cms.test/d/v1/content/list/list?prefix=docs%2F')
+    expect((calls[2].init as { next?: { tags: string[] } }).next?.tags).toContain(
+      'quillet:list:docs/',
+    )
   })
 
   it('merges a caller-supplied next on a read, and its own tags win', async () => {
