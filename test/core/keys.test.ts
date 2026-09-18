@@ -3,7 +3,13 @@ import { assertKey, assertPrefix } from '../../src/core/keys.js'
 
 describe('assertKey', () => {
   it('accepts slash-separated lower-case segments', () => {
-    for (const key of ['intro', 'docs/guides/intro', 'a1/b_2/c-3'])
+    for (const key of [
+      'intro',
+      'docs/guides/intro',
+      'a1/b_2/c-3',
+      'docs/v1.2/intro',
+      '_singletons/settings',
+    ])
       expect(() => assertKey(key)).not.toThrow()
   })
   it('refuses anything else with code invalid_key', () => {
@@ -16,6 +22,9 @@ describe('assertKey', () => {
       'docs/in tro',
       '-x',
       'docs/../x',
+      '_singletons',
+      '_schemas/hero',
+      'docs/_index',
     ]) {
       expect(() => assertKey(key)).toThrow(expect.objectContaining({ code: 'invalid_key' }))
     }
