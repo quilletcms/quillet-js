@@ -43,10 +43,24 @@ const FILE_KEYS = new Set([
   'retry',
 ])
 const ASSET_KEYS = new Set(['mode', 'path', 'proxyPublic', 'maxAge'])
+/** The API's own slug shape, for `project` and `env`. */
+const SLUG = /^[a-z0-9][a-z0-9-]*$/
+/**
+ * Variables the file may not read. A `${QUILLET_KEY_SECRET}` anywhere in the
+ * file would copy a credential into a value that is printed in error messages,
+ * logged, or sent as `apiUrl`; the SDK reads these from the environment itself.
+ */
+const CREDENTIAL_VARS = new Set(['QUILLET_KEY_SECRET', 'QUILLET_KEY_ID', 'QUILLET_MANAGEMENT_KEY'])
 
 /** `QUILLET_CONFIG`, else the first of `CONFIG_FILES` found walking up from `cwd`. */
 export function findConfigFile(cwd: string, env: NodeJS.ProcessEnv): string | null {
-  if (env.QUILLET_CONFIG) return resolve(cwd, env.QUILLET_CONFIG)
+  if (env.QUILLET_CONFIG) {
+    const named = resolve(cwd, env.QUILLET_CONFIG)
+    // Said plainly here, or the file would be reported as "not valid JSON".
+    if (!existsSync(named))
+      throw new ConfigError(`QUILLET_CONFIG points at ${named}, which does not exist`)
+    return named
+  }
   let dir = resolve(cwd)
   for (;;) {
     for (const name of CONFIG_FILES) {
@@ -62,6 +76,10 @@ export function findConfigFile(cwd: string, env: NodeJS.ProcessEnv): string | nu
 function substitute(value: unknown, env: NodeJS.ProcessEnv, file: string): unknown {
   if (typeof value === 'string') {
     return value.replace(/\$\{([A-Za-z_][A-Za-z0-9_]*)\}/g, (_, name: string) => {
+      if (CREDENTIAL_VARS.has(name))
+        throw new ConfigError(
+          `\${${name}} in ${file} is refused — credentials are read from the environment directly and may not be substituted into the file`,
+        )
       const found = env[name]
       if (found === undefined) throw new ConfigError(`\${${name}} in ${file} is not set`)
       return found
@@ -178,9 +196,17 @@ export function loadConfig(
     )
   }
 
+  // The value is never printed: a mistyped `${…}` could have made it a secret.
+  const where = file ? `check ${file}` : 'check QUILLET_API_URL or the quillet() call'
   if (merged.apiUrl && !/^https?:\/\/[^/?#]+$/.test(merged.apiUrl.replace(/\/+$/, ''))) {
-    problems.push(`apiUrl must be an origin like https://cms.example.com, got "${merged.apiUrl}"`)
+    problems.push(`apiUrl must be an origin like https://cms.example.com — ${where}`)
   }
+  if (merged.project && !SLUG.test(merged.project))
+    problems.push(
+      `project must be a slug of lowercase letters, digits and dashes, got "${merged.project}"`,
+    )
+  if (merged.env && !SLUG.test(merged.env))
+    problems.push(`env must be a slug of lowercase letters, digits and dashes, got "${merged.env}"`)
   const refs = merged.refs ?? DEFAULTS.refs
   if (!Number.isInteger(refs) || refs < 0 || refs > 5)
     problems.push(`refs must be an integer from 0 to 5, got ${refs}`)
