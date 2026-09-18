@@ -68,10 +68,15 @@ export function createClient(config: QuilletConfig, deps: ClientDependencies = {
   const cache = deps.cache === undefined ? new ResponseCache() : deps.cache
   const authorization = basicAuth(config.key.id, config.key.secret)
 
+  /**
+   * A stored body is never handed to a caller: the store keeps its own copy and
+   * every read answers a fresh one, so a caller that sorts `items` or pushes to
+   * `_meta.refs` cannot corrupt what the next read is served.
+   */
   async function read<T>(url: string, cacheable: boolean): Promise<T> {
     const store = cacheable ? cache : null
     const entry = store?.get(url)
-    if (entry && store!.isFresh(entry, config.cache.ttl)) return entry.body as T
+    if (entry && store!.isFresh(entry, config.cache.ttl)) return structuredClone(entry.body) as T
     const headers: Record<string, string> = { authorization, accept: 'application/json' }
     if (entry?.etag) headers['if-none-match'] = entry.etag
     const res = await requestWithRetry(
@@ -82,11 +87,12 @@ export function createClient(config: QuilletConfig, deps: ClientDependencies = {
     )
     if (res.status === 304 && entry && store) {
       store.set(url, entry.body, entry.etag)
-      return entry.body as T
+      return structuredClone(entry.body) as T
     }
     if (!res.ok) throw await errorFromResponse(res, config.key.secret)
     const body = (await res.json()) as T
-    store?.set(url, body, res.headers.get('etag'))
+    // The store takes the copy, so the caller keeps the body it just parsed.
+    store?.set(url, structuredClone(body), res.headers.get('etag'))
     return body
   }
 

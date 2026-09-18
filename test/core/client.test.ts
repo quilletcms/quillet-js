@@ -226,3 +226,55 @@ describe('invalidate', () => {
     expect(calls).toHaveLength(5)
   })
 })
+
+describe('the store hands out copies', () => {
+  it('survives a caller mutating a document it was given', async () => {
+    const { fetch, calls } = fakeFetch(() => jsonResponse(document, { headers: { etag: 'W/"1"' } }))
+    const q = createClient(testConfig({ fetch, cache: { ttl: 600 } }))
+    const first = await q.get<{ title: string }>('landing/hero')
+    first._meta.refs.push({ path: 'extra', key: 'components/extra', missing: true })
+    first.content.title = 'mutated'
+    const second = await q.get<{ title: string }>('landing/hero')
+    expect(calls).toHaveLength(1)
+    expect(second._meta.refs).toHaveLength(1)
+    expect(second.content.title).toBe(document.content.title)
+  })
+
+  it('survives a caller mutating a listing it was given', async () => {
+    const { fetch, calls } = fakeFetch(() => jsonResponse(listing))
+    const q = createClient(testConfig({ fetch, cache: { ttl: 600 } }))
+    const first = await q.list('docs/')
+    first.items.length = 0
+    first.folders[0].title = 'mutated'
+    const second = await q.list('docs/')
+    expect(calls).toHaveLength(1)
+    expect(second.items).toHaveLength(3)
+    expect(second.folders[0].title).toBe('Guides')
+  })
+
+  it('survives a caller mutating a tree it was given', async () => {
+    const { fetch, calls } = fakeFetch(() => jsonResponse(listing))
+    const q = createClient(testConfig({ fetch, cache: { ttl: 600 } }))
+    const tree = await q.tree('docs/')
+    tree.items[0].title = 'mutated'
+    tree.items.length = 0
+    const after = await q.list('docs/')
+    expect(calls).toHaveLength(1)
+    expect(after.items).toHaveLength(3)
+    expect(after.items[0].title).toBe('Intro')
+  })
+
+  it('does not share a document across a 304 either', async () => {
+    const { fetch } = fakeFetch(
+      sequence(
+        () => jsonResponse(document, { headers: { etag: 'W/"1"' } }),
+        () => new Response(null, { status: 304, headers: { etag: 'W/"1"' } }),
+      ),
+    )
+    const q = createClient(testConfig({ fetch }))
+    const first = await q.get('landing/hero')
+    first._meta.fallbacks.push('mutated')
+    const second = await q.get('landing/hero')
+    expect(second._meta.fallbacks).toEqual(document._meta.fallbacks)
+  })
+})
