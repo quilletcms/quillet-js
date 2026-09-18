@@ -1,0 +1,51 @@
+import { describe, expect, it } from 'vitest'
+import * as core from '../src/core/index.js'
+import * as node from '../src/node/index.js'
+import * as next from '../src/next/index.js'
+
+describe('entry points', () => {
+  it('core exports the documented names', () => {
+    for (const name of [
+      'createClient',
+      'createAssetHandler',
+      'interpolate',
+      'applyVars',
+      'renderMarkdown',
+      'isAsset',
+      'isRef',
+      'walk',
+      'appendQuery',
+      'ResponseCache',
+      'DEFAULTS',
+      'KEY_PATTERN',
+      'PREFIX_PATTERN',
+      'ASSET_ID_PATTERN',
+      'QuilletError',
+      'NotFoundError',
+      'UnauthorizedError',
+      'RateLimitedError',
+      'NetworkError',
+      'ConfigError',
+      'MissingVariableError',
+    ])
+      expect(core, name).toHaveProperty(name)
+  })
+  it('node exports quillet and the loaders', () => {
+    for (const name of [
+      'quillet',
+      'loadConfig',
+      'findConfigFile',
+      'readConfigFile',
+      'fromEnv',
+      'CONFIG_FILES',
+      'generateTypes',
+      'ETAG_HEADER_PREFIX',
+      'nodeAssetListener',
+    ])
+      expect(node, name).toHaveProperty(name)
+  })
+  it('next exports quilletNext and assetRoute', () => {
+    for (const name of ['quilletNext', 'assetRoute', 'tagsFor', 'withNextCache'])
+      expect(next, name).toHaveProperty(name)
+  })
+})
