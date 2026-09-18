@@ -1,0 +1,34 @@
+import { describe, expect, it } from 'vitest'
+import { assertKey, assertPrefix } from '../../src/core/keys.js'
+
+describe('assertKey', () => {
+  it('accepts slash-separated lower-case segments', () => {
+    for (const key of ['intro', 'docs/guides/intro', 'a1/b_2/c-3'])
+      expect(() => assertKey(key)).not.toThrow()
+  })
+  it('refuses anything else with code invalid_key', () => {
+    for (const key of [
+      '',
+      'Docs/intro',
+      'docs//intro',
+      '/docs',
+      'docs/',
+      'docs/in tro',
+      '-x',
+      'docs/../x',
+    ]) {
+      expect(() => assertKey(key)).toThrow(expect.objectContaining({ code: 'invalid_key' }))
+    }
+  })
+})
+
+describe('assertPrefix', () => {
+  it('accepts the empty prefix and slash-terminated folders', () => {
+    for (const p of ['', 'docs/', 'docs/guides/']) expect(() => assertPrefix(p)).not.toThrow()
+  })
+  it('refuses a prefix without its trailing slash, or with bad segments', () => {
+    for (const p of ['docs', '/docs/', 'Docs/', 'docs//']) {
+      expect(() => assertPrefix(p)).toThrow(expect.objectContaining({ code: 'invalid_prefix' }))
+    }
+  })
+})
