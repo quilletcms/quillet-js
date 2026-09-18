@@ -1,9 +1,12 @@
 import { QuilletError } from './errors.js'
 
-const SEGMENT = '[a-z0-9][a-z0-9_-]*'
+// The CMS's own segment grammar (`apps/api/src/documents/key.util.ts`): dots allowed.
+const SEGMENT = '[a-z0-9][a-z0-9._-]*'
+/** Delivery serves `_singletons/<name>`; `_index` and `_schemas/` never reach it. */
+const SINGLETON = '_singletons/' + SEGMENT
 
 /** A document key: one or more segments joined by `/` (CMS design §4.1). */
-export const KEY_PATTERN = new RegExp(`^${SEGMENT}(/${SEGMENT})*$`)
+export const KEY_PATTERN = new RegExp(`^(?:${SINGLETON}|${SEGMENT}(/${SEGMENT})*)$`)
 /** A folder prefix: empty, or segments each ending in `/`. */
 export const PREFIX_PATTERN = new RegExp(`^(${SEGMENT}/)*$`)
 
