@@ -75,7 +75,8 @@ Searched from the working directory upward, first hit wins: `.quilletrc`, `.quil
 
 Any string value may contain `${VAR}`, resolved from the environment at load. An unresolved reference fails with `ConfigError: ${VAR} in .quilletrc is not set`. This is how a file says `"apiUrl": "${CMS_URL}"` without the SDK having to know every deployment's variable names.
 
-Unknown keys are refused, so a typo is an error rather than a silently ignored option.
+Unknown keys are refused, so a typo is an error rather than a silently ignored option — except
+`sync`, which belongs to the CLI and is ignored.
 
 ### 3.3 Environment variables
 
@@ -229,7 +230,7 @@ Given a request whose path is `<assets.path>/<id>` (the id is 26 lowercase base3
 
 Today `GET /d/v1/:project/assets/:id` opens a private file only with the `exp` and `sig` the API mints when it inlines the asset into a document. A proxy that holds only the key cannot open the file, and a proxy URL that carried the token would expire with it, breaking any page cached longer than the token's six to twelve hours.
 
-So the CMS gains one alternative on that route: a request carrying HTTP basic auth with a `delivery` key of the same project that holds the `assets:private` scope is served the private file exactly as a valid token is, including the same `Cache-Control: private` posture; the CMS design fixes the `max-age` for a key-opened answer. Public files are unchanged and keyless. A key without the scope, of another project, revoked or expired gets the same 404 a bad token gets. That is a bounded change in `quillet-cms`, specified there (`docs/superpowers/specs/2026-09-18-quillet-asset-bytes-by-key-design.md`), and it is the one thing this SDK depends on that the API does not provide today. Until it ships, the proxy serves public files and answers 404 for private ones; every other feature of the SDK works against the current API.
+So the CMS gains one alternative on that route: a request carrying HTTP basic auth with a `delivery` key of the same project that holds the `assets:private` scope is served the private file exactly as a valid token is, including the same `Cache-Control: private` posture; the CMS design fixes the `max-age` for a key-opened answer. Public files are unchanged and keyless. A key without the scope, of another project, revoked or expired gets the same 404 a bad token gets. That is a bounded change in `quillet-cms`, specified there (`docs/superpowers/specs/2026-09-18-quillet-asset-bytes-by-key-design.md`), and it is the one thing this SDK depends on that the API does not provide today. It shipped 2026-09-19 as [quilletcms/quillet-cms#5](https://github.com/quilletcms/quillet-cms/pull/5); against a CMS at or after that pull request the proxy opens private files as described above, and on an older CMS it serves public files and answers 404 for private ones, with `assets.mode: 'signed'` the working option until then.
 
 ## 6. Interpolation and rendering
 
