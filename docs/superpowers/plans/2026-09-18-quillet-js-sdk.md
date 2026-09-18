@@ -4,7 +4,7 @@
 
 **Goal:** Build `@quillet/sdk`, the read-only JavaScript SDK for Quillet's delivery API: config from file and env, `get`/`list`/`walk`/`tree` with an ETag cache, a streaming proxy for private files, `{{ variable }}` interpolation, Markdown rendering, type generation, and a Next.js entry.
 
-**Architecture:** One ESM package with three entry points. `src/core` is fetch-only and platform-neutral (client, cache, errors, assets, proxy handler, interpolation, Markdown). `src/node` adds the config file loader, an `http` listener for the proxy, type generation and the `quillet-sdk` bin. `src/next` adapts the client to Next's fetch cache tags and exports a route handler. Wire types are generated from the CMS's `openapi.json`; public types are hand-named aliases over them.
+**Architecture:** One ESM package with three entry points. `src/core` is fetch-only and platform-neutral (client, cache, errors, assets, proxy handler, interpolation, Markdown). `src/node` adds the config file loader, an `http` listener for the proxy, type generation and the `quillet-sdk` bin. `src/next` adapts the client to Next's fetch cache tags and exports a route handler. Wire types are generated from the CMS's `openapi.json` into a `.ts` source so `tsc` publishes their declarations; public types are hand-named aliases over them.
 
 **Tech Stack:** TypeScript 6 (strict, NodeNext), Node 26 (engines `>=22`), Vitest 5, ESLint 10 + typescript-eslint 8 + Prettier 3 with the CMS's rules, `openapi-typescript` 7, unified 11 (`remark-parse`, `remark-gfm`, `remark-rehype`, `rehype-sanitize`, `rehype-stringify`).
 
@@ -41,7 +41,7 @@ Tasks 2 to 5 share only what Task 1 produces. Their file sets are disjoint.
 | File | Owner | Responsibility |
 |---|---|---|
 | `package.json`, `tsconfig.json`, `tsconfig.build.json`, `eslint.config.js`, `.prettierrc`, `.prettierignore`, `.gitignore`, `.nvmrc`, `vitest.config.ts` | Task 1 | Tooling |
-| `openapi.json`, `scripts/api-sync.mjs`, `src/api/schema.d.ts` | Task 1 | Wire contract copied from the CMS and the types generated from it |
+| `openapi.json`, `scripts/api-sync.mjs`, `src/api/schema.ts` | Task 1 | Wire contract copied from the CMS and the types generated from it |
 | `src/core/types.ts` | Task 1 | Public type names over the wire types; `QuilletConfig`; `Transport` |
 | `src/core/errors.ts` | Task 1 | The error classes; `errorFromResponse`; `redact` |
 | `src/core/body.ts` | Task 1 | `isAsset`, `isRef`, `walk` |
@@ -58,7 +58,7 @@ Tasks 2 to 5 share only what Task 1 produces. Their file sets are disjoint.
 | `src/core/markdown.ts` | Task 4 | `renderMarkdown` |
 | `src/node/config.ts` | Task 5 | `findConfigFile`, `readConfigFile`, `fromEnv`, `loadConfig` |
 | `src/node/typegen.ts` | Task 5 | `generateTypes` |
-| `src/node/bin.ts` | Task 5 | `quillet-sdk types` |
+| `src/node/bin.ts`, `src/node/cli.ts` | Task 5 | `quillet-sdk types`: `main()` and the executable that calls it |
 | `src/core/index.ts`, `src/node/index.ts`, `src/next/index.ts` | Task 6 | Entry points; `quillet()`, `quilletNext()`, `assetRoute` |
 | `test/smoke/delivery.smoke.test.ts`, `README.md`, `.github/workflows/ci.yml` | Task 6 | Smoke suite, docs, CI |
 
@@ -70,7 +70,7 @@ Sequential, on `feat/sdk`. Everything else branches from the commit this task en
 
 **Files:**
 - Create: `package.json`, `tsconfig.json`, `tsconfig.build.json`, `eslint.config.js`, `.prettierrc`, `.prettierignore`, `.gitignore`, `.nvmrc`, `vitest.config.ts`
-- Create: `scripts/api-sync.mjs`, `openapi.json` (copied), `src/api/schema.d.ts` (generated)
+- Create: `scripts/api-sync.mjs`, `openapi.json` (copied), `src/api/schema.ts` (generated)
 - Create: `src/core/types.ts`, `src/core/errors.ts`, `src/core/body.ts`, `src/core/auth.ts`, `test/helpers/fake-fetch.ts`, `test/helpers/config.ts`, `test/fixtures/document.json`, `test/fixtures/listing.json`
 - Test: `test/core/errors.test.ts`, `test/core/body.test.ts`, `test/core/auth.test.ts`
 
@@ -137,7 +137,7 @@ dist
 coverage
 package-lock.json
 openapi.json
-src/api/schema.d.ts
+src/api/schema.ts
 ```
 
 `package.json`:
@@ -155,7 +155,7 @@ src/api/schema.d.ts
     "./node": { "types": "./dist/node/index.d.ts", "default": "./dist/node/index.js" },
     "./next": { "types": "./dist/next/index.d.ts", "default": "./dist/next/index.js" }
   },
-  "bin": { "quillet-sdk": "./dist/node/bin.js" },
+  "bin": { "quillet-sdk": "./dist/node/cli.js" },
   "files": ["dist", "README.md"],
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
@@ -165,7 +165,7 @@ src/api/schema.d.ts
     "lint": "eslint . && prettier --check .",
     "format": "prettier --write .",
     "api:sync": "node scripts/api-sync.mjs",
-    "api:types": "openapi-typescript openapi.json -o src/api/schema.d.ts"
+    "api:types": "openapi-typescript openapi.json -o src/api/schema.ts"
   },
   "dependencies": {
     "rehype-sanitize": "^6.0.0",
@@ -234,7 +234,7 @@ import tseslint from 'typescript-eslint'
 import prettier from 'eslint-config-prettier'
 
 export default tseslint.config(
-  { ignores: ['dist/**', 'coverage/**', 'src/api/schema.d.ts'] },
+  { ignores: ['dist/**', 'coverage/**', 'src/api/schema.ts'] },
   js.configs.recommended,
   tseslint.configs.recommended,
   prettier,
@@ -272,7 +272,7 @@ if (!source) {
 }
 copyFileSync(resolve(source), resolve('openapi.json'))
 execSync('npm run api:types', { stdio: 'inherit' })
-console.log('openapi.json and src/api/schema.d.ts refreshed')
+console.log('openapi.json and src/api/schema.ts refreshed')
 ```
 
 Run, from the `quillet-js` checkout, with the path to the CMS checkout you have (the main checkout is `/Users/iegorkozakov/projects/Quillet/quillet-cms/openapi.json`):
@@ -282,7 +282,9 @@ npm install
 npm run api:sync -- /Users/iegorkozakov/projects/Quillet/quillet-cms/openapi.json
 ```
 
-Expected: `src/api/schema.d.ts` exists and contains `InlinedAsset`, `ResolvedDocument`, `DeliveryListing` under `components['schemas']`. Verify with `grep -c "InlinedAsset\|ResolvedDocument\|DeliveryListing" src/api/schema.d.ts` printing a number of at least 3.
+Expected: `src/api/schema.ts` exists and contains `InlinedAsset`, `ResolvedDocument`, `DeliveryListing` under `components['schemas']`. Verify with `grep -c "InlinedAsset\|ResolvedDocument\|DeliveryListing" src/api/schema.ts` printing a number of at least 3.
+
+The generated file is `.ts`, not `.d.ts`, on purpose: `tsc` does not copy an input `.d.ts` into `dist/`, so a published `dist/core/types.d.ts` referencing `../api/schema.js` would point at nothing. A `.ts` source of pure types is emitted as an empty `schema.js` plus `schema.d.ts`, which is what the published declarations need.
 
 - [ ] **Step 3: Write `src/core/types.ts`**
 
@@ -903,7 +905,8 @@ Implements spec §4 (reading), §5.1 and §5.2 (asset conversion and helpers). D
   // client.ts
   export interface GetOptions { locale?: string; at?: string | Date; refs?: number }
   export interface ListOptions { locale?: string; at?: string | Date; depth?: number; tags?: string[] }
-  export interface WalkOptions extends ListOptions { refs?: number; concurrency?: number }
+  export interface WalkOptions extends ListOptions { refs?: number; concurrency?: number }   // depth defaults to WALK_DEPTH
+  export const WALK_DEPTH = 10
   export interface WalkEntry<T = unknown> { item: ListingItem; document: Document<T> }
   export interface QuilletClient { readonly config: QuilletConfig; readonly fetch: typeof fetch; get<T = unknown>(key: string, options?: GetOptions): Promise<Document<T>>; list(prefix?: string, options?: ListOptions): Promise<Listing>; walk<T = unknown>(prefix?: string, options?: WalkOptions): AsyncIterable<WalkEntry<T>>; tree(prefix?: string, options?: ListOptions): Promise<FolderNode>; invalidate(key?: string): void; readonly assets: { url: typeof assetUrl; signedUrl: typeof signedUrl; srcset: typeof srcset } }
   export interface ClientDependencies { cache?: ResponseCache | null }   // null disables the store (Next uses this)
@@ -1546,6 +1549,36 @@ describe('walk', () => {
     expect(peak).toBeLessThanOrEqual(2)
   })
 
+  it('asks the listing for every level below the prefix unless told a depth', async () => {
+    const { fetch, calls } = fakeFetch((url) =>
+      url.pathname.endsWith('/list') ? jsonResponse({ ...listing, items: [] }) : jsonResponse(document),
+    )
+    const q = createClient(testConfig({ fetch }))
+    for await (const entry of q.walk('docs/')) void entry
+    expect(calls[0].url).toContain('depth=10')
+    for await (const entry of q.walk('docs/', { depth: 2 })) void entry
+    expect(calls[1].url).toContain('depth=2')
+  })
+
+  it('keeps at most `concurrency` documents pending, releasing each once yielded', async () => {
+    // Every document body is large; with concurrency 1 the generator may hold
+    // one at a time. The fake counts bodies handed out minus bodies yielded.
+    let outstanding = 0
+    let peakOutstanding = 0
+    const { fetch } = fakeFetch((url) => {
+      if (url.pathname.endsWith('/list')) return jsonResponse(listing)
+      outstanding++
+      peakOutstanding = Math.max(peakOutstanding, outstanding)
+      return jsonResponse(document)
+    })
+    const q = createClient(testConfig({ fetch }))
+    for await (const entry of q.walk('docs/', { concurrency: 1 })) {
+      outstanding--
+      void entry
+    }
+    expect(peakOutstanding).toBeLessThanOrEqual(2) // the one yielded plus the one started for it
+  })
+
   it('stops at the first failing document and rethrows it', async () => {
     const { fetch } = fakeFetch((url) => {
       if (url.pathname.endsWith('/list')) return jsonResponse(listing)
@@ -1614,6 +1647,9 @@ export interface WalkOptions extends ListOptions {
   /** Documents in flight at once; default 4. */
   concurrency?: number
 }
+
+/** A listing answers one level unless told otherwise; a walk means everything below. */
+export const WALK_DEPTH = 10
 
 export interface WalkEntry<T = unknown> {
   item: ListingItem
@@ -1694,25 +1730,27 @@ export function createClient(config: QuilletConfig, deps: ClientDependencies = {
   }
 
   async function* walk<T>(prefix = '', options: WalkOptions = {}): AsyncGenerator<WalkEntry<T>> {
-    const { refs, concurrency = 4, ...listOptions } = options
-    const listing = await list(prefix, listOptions)
+    const { refs, concurrency = 4, depth = WALK_DEPTH, ...listOptions } = options
+    const listing = await list(prefix, { ...listOptions, depth })
     const items = listing.items
+    // Started in listing order, consumed in listing order: a queue bounded by
+    // `concurrency`, so a document is released as soon as it has been yielded.
     const pending: Promise<Document<T>>[] = []
     let next = 0
     const start = () => {
       if (next >= items.length) return
       const item = items[next++]
       const promise = get<T>(item.key, { locale: listOptions.locale, at: listOptions.at, refs })
-      // Awaited in order below. Attaching a handler now keeps a later failure
-      // from being reported as an unhandled rejection while an earlier one is awaited.
+      // Attaching a handler now keeps a later failure from being reported as an
+      // unhandled rejection while an earlier one is still being awaited.
       promise.catch(() => {})
       pending.push(promise)
     }
     for (let i = 0; i < Math.max(1, concurrency); i++) start()
-    for (let i = 0; i < items.length; i++) {
-      const document = await pending[i]
+    for (const item of items) {
+      const document = await pending.shift()!
       start()
-      yield { item: items[i], document }
+      yield { item, document }
     }
   }
 
@@ -1875,6 +1913,15 @@ describe('createAssetHandler', () => {
     expect(await res.text()).toBe('png-bytes')
   })
 
+  it('forwards the Content-Security-Policy the CMS puts on an SVG', async () => {
+    const csp = "default-src 'none'; style-src 'unsafe-inline'; sandbox"
+    const { handle } = setup(() =>
+      bytes('<svg/>', { headers: { 'content-type': 'image/svg+xml', 'content-security-policy': csp } }),
+    )
+    const res = await handle(new Request(`https://site.test/media/${ID}`))
+    expect(res.headers.get('content-security-policy')).toBe(csp)
+  })
+
   it('uses the configured maxAge, and forwards a public upstream Cache-Control as it is', async () => {
     const a = setup(() => bytes('x'), { assets: { mode: 'proxy', path: '/media', proxyPublic: true, maxAge: 60 } })
     expect((await a.handle(new Request(`https://site.test/media/${ID}`))).headers.get('cache-control')).toBe('private, max-age=60')
@@ -1966,6 +2013,9 @@ const FORWARDED = [
   'etag',
   'content-disposition',
   'x-content-type-options',
+  // The CMS sets this on an SVG so that a script inside it cannot run on the
+  // reader's origin. Proxied onto the site's own origin, that matters more.
+  'content-security-policy',
 ] as const
 
 const PASS_THROUGH = new Set([200, 206, 304, 416])
@@ -2424,7 +2474,7 @@ Lane C is done. Hand back for review.
 Implements spec §3 and §7.1. Loading is **synchronous** so `quillet()` can be called at module top level: JSON files are read with `readFileSync`, and `quillet.config.{js,mjs,ts}` through `createRequire`, which Node 22.12+ resolves for ESM (and, on 22.18+ and 26, for `.ts` with native type stripping).
 
 **Files:**
-- Create: `src/node/config.ts`, `src/node/typegen.ts`, `src/node/bin.ts`
+- Create: `src/node/config.ts`, `src/node/typegen.ts`, `src/node/bin.ts`, `src/node/cli.ts`
 - Test: `test/node/config.test.ts`, `test/node/typegen.test.ts`, `test/node/bin.test.ts`
 
 **Interfaces:**
@@ -2970,7 +3020,6 @@ describe('quillet-sdk types', () => {
 - [ ] **Step 11: Write `src/node/bin.ts`**
 
 ```ts
-#!/usr/bin/env node
 import { generateTypes } from './typegen.js'
 
 const USAGE = 'usage: quillet-sdk types [--out <file>] [--draft]'
@@ -3010,25 +3059,32 @@ export async function main(argv: string[], io: BinIo): Promise<number> {
     return 1
   }
 }
-
-const invokedDirectly =
-  typeof process !== 'undefined' &&
-  process.argv[1] !== undefined &&
-  import.meta.url === new URL(`file://${process.argv[1]}`).href
-
-if (invokedDirectly) {
-  main(process.argv.slice(2), {
-    env: process.env,
-    cwd: process.cwd(),
-    stdout: (line) => console.log(line),
-    stderr: (line) => console.error(line),
-  }).then((code) => process.exit(code))
-}
 ```
 
-The `invokedDirectly` guard is what lets the test import `main` without running it. Verify the guard also works when npm runs the bin through a symlink: after `npm run build`, `node dist/node/bin.js` prints the usage line and exits 1.
+`bin.ts` has no shebang and never runs on import, so the test can import `main`. The executable is a separate file, because a guard comparing `import.meta.url` with `process.argv[1]` fails through npm's bin symlink (Node resolves the real path for the module, argv keeps the link).
 
-- [ ] **Step 12: Run every test, lint, typecheck, and build** — `npx vitest run && npm run lint && npm run typecheck && npm run build && node dist/node/bin.js; echo "exit $?"` — Expected: tests pass; the last line is the usage sentence then `exit 1`.
+`src/node/cli.ts`:
+```ts
+#!/usr/bin/env node
+import { main } from './bin.js'
+
+main(process.argv.slice(2), {
+  env: process.env,
+  cwd: process.cwd(),
+  stdout: (line) => console.log(line),
+  stderr: (line) => console.error(line),
+}).then((code) => process.exit(code))
+```
+
+- [ ] **Step 12: Run every test, lint, typecheck, and build, then prove the bin through a symlink** — the way npm installs it:
+
+```bash
+npx vitest run && npm run lint && npm run typecheck && npm run build
+chmod +x dist/node/cli.js
+mkdir -p /tmp/quillet-bin-check && ln -sf "$PWD/dist/node/cli.js" /tmp/quillet-bin-check/quillet-sdk
+/tmp/quillet-bin-check/quillet-sdk; echo "exit $?"
+```
+Expected: tests pass; the last two lines are the usage sentence and `exit 1`. (`tsc` keeps the shebang; `chmod` is needed only for this local check, npm sets the bit on install.)
 
 - [ ] **Step 13: Commit**
 
@@ -3065,10 +3121,11 @@ Runs after lanes A to D are reviewed and merged into `feat/sdk` with `git merge 
   export { loadConfig, findConfigFile, readConfigFile, fromEnv, CONFIG_FILES, generateTypes, ETAG_HEADER_PREFIX, nodeAssetListener }
   export type { ConfigOverrides, LoadOptions, GenerateTypesOptions }
   // @quillet/sdk/next
-  export function quilletNext(overrides?: ConfigOverrides, options?: LoadOptions): QuilletClient
+  export interface NextOptions extends LoadOptions { revalidate?: number | false }   // default 60
+  export function quilletNext(overrides?: ConfigOverrides, options?: NextOptions): QuilletClient
   export function assetRoute(source: Transport): { GET: AssetHandler; HEAD: AssetHandler }
   export function tagsFor(url: URL, project: string, env: string): string[]
-  export function withNextCache(fetchImpl: typeof fetch, project: string, env: string): typeof fetch
+  export function withNextCache(fetchImpl: typeof fetch, project: string, env: string, revalidate?: number | false): typeof fetch
   ```
 
 - [ ] **Step 1: `vars` on `get` and `walk` — failing test**
@@ -3207,26 +3264,33 @@ describe('tagsFor', () => {
 })
 
 describe('withNextCache', () => {
-  it('adds next.tags to every read and no-store to a pinned one', async () => {
+  it('adds next.tags and revalidate to every read and no-store to a pinned one', async () => {
     const { fetch, calls } = fakeFetch(() => jsonResponse(document))
     const wrapped = withNextCache(fetch, 'acme', 'main')
     await wrapped('https://cms.test/d/v1/acme/main/content/docs/intro')
     await wrapped('https://cms.test/d/v1/acme/main/content/docs/intro?at=2026-01-01T00:00:00.000Z')
-    expect((calls[0].init as { next?: { tags: string[] } }).next?.tags).toEqual(['quillet', 'quillet:acme/main', 'quillet:docs/intro'])
+    const first = calls[0].init as { next?: { tags: string[]; revalidate: number | false } }
+    expect(first.next?.tags).toEqual(['quillet', 'quillet:acme/main', 'quillet:docs/intro'])
+    expect(first.next?.revalidate).toBe(60)
     expect(calls[1].init.cache).toBe('no-store')
     expect((calls[1].init as { next?: unknown }).next).toBeUndefined()
+    const forever = fakeFetch(() => jsonResponse(document))
+    await withNextCache(forever.fetch, 'acme', 'main', false)('https://cms.test/d/v1/acme/main/list')
+    expect((forever.calls[0].init as { next?: { revalidate: number | false } }).next?.revalidate).toBe(false)
   })
 })
 
 describe('quilletNext', () => {
   it('turns the in-memory store off and tags requests', async () => {
     const { fetch, calls } = fakeFetch(() => jsonResponse(document, { headers: { etag: 'W/"1"' } }))
-    const q = quilletNext({ fetch, cache: { ttl: 600 } }, { cwd: '/', env })
+    const q = quilletNext({ fetch, cache: { ttl: 600 } }, { cwd: '/', env, revalidate: 300 })
     await q.get('landing/hero')
     await q.get('landing/hero')
     expect(calls).toHaveLength(2)
     expect(calls[1].headers.get('if-none-match')).toBeNull()
-    expect((calls[1].init as { next?: { tags: string[] } }).next?.tags).toContain('quillet:landing/hero')
+    const init = calls[1].init as { next?: { tags: string[]; revalidate: number | false } }
+    expect(init.next?.tags).toContain('quillet:landing/hero')
+    expect(init.next?.revalidate).toBe(300)
   })
 })
 
@@ -3250,6 +3314,7 @@ describe('assetRoute', () => {
 `src/core/index.ts`:
 ```ts
 export { createClient } from './client.js'
+export { WALK_DEPTH } from './client.js'
 export type { ClientDependencies, GetOptions, ListOptions, QuilletClient, WalkEntry, WalkOptions } from './client.js'
 export { createAssetHandler } from './asset-handler.js'
 export type { AssetHandler } from './asset-handler.js'
@@ -3317,6 +3382,15 @@ import { loadConfig, type ConfigOverrides, type LoadOptions } from '../node/conf
 
 type NextInit = RequestInit & { next?: { tags?: string[]; revalidate?: number | false } }
 
+export interface NextOptions extends LoadOptions {
+  /**
+   * Seconds Next keeps a read in its data cache before fetching again; `false`
+   * keeps it until `revalidateTag`. Next 15 caches nothing unless told, so this
+   * is what makes the data cache the cache. Default 60.
+   */
+  revalidate?: number | false
+}
+
 /** `quillet`, the project and environment, and the key or list prefix the URL names (spec §8). */
 export function tagsFor(url: URL, project: string, env: string): string[] {
   const base = ['quillet', `quillet:${project}/${env}`]
@@ -3327,13 +3401,24 @@ export function tagsFor(url: URL, project: string, env: string): string[] {
   return base
 }
 
-/** Wraps a fetch so Next's data cache tags every read, and never stores a pinned `at=` read. */
-export function withNextCache(fetchImpl: typeof fetch, project: string, env: string): typeof fetch {
+/**
+ * Wraps a fetch so Next's data cache stores every read for `revalidate`
+ * seconds under its tags, and never stores a pinned `at=` read.
+ */
+export function withNextCache(
+  fetchImpl: typeof fetch,
+  project: string,
+  env: string,
+  revalidate: number | false = 60,
+): typeof fetch {
   return ((input: RequestInfo | URL, init: NextInit = {}) => {
     const href = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
     const url = new URL(href)
     if (url.searchParams.has('at')) return fetchImpl(input, { ...init, cache: 'no-store' })
-    return fetchImpl(input, { ...init, next: { ...init.next, tags: tagsFor(url, project, env) } })
+    return fetchImpl(input, {
+      ...init,
+      next: { ...init.next, tags: tagsFor(url, project, env), revalidate },
+    })
   }) as typeof fetch
 }
 
@@ -3342,11 +3427,12 @@ export function withNextCache(fetchImpl: typeof fetch, project: string, env: str
  * cache doing the caching (the in-memory store is off, so two layers never
  * disagree), every read tagged for `revalidateTag`.
  */
-export function quilletNext(overrides: ConfigOverrides = {}, options: LoadOptions = {}): QuilletClient {
-  const config = loadConfig(overrides, options)
+export function quilletNext(overrides: ConfigOverrides = {}, options: NextOptions = {}): QuilletClient {
+  const { revalidate = 60, ...load } = options
+  const config = loadConfig(overrides, load)
   const base = config.fetch ?? globalThis.fetch
   return createClient(
-    { ...config, cache: { ttl: 0 }, fetch: withNextCache(base, config.project, config.env) },
+    { ...config, cache: { ttl: 0 }, fetch: withNextCache(base, config.project, config.env, revalidate) },
     { cache: null },
   )
 }
@@ -3356,14 +3442,30 @@ export function assetRoute(source: Transport): { GET: AssetHandler; HEAD: AssetH
   const handle = createAssetHandler(source)
   return { GET: handle, HEAD: handle }
 }
+
+export type { NextOptions as QuilletNextOptions }
 ```
 
-- [ ] **Step 8: Run every test, lint, typecheck, build** — Expected: PASS. Then prove the package resolves its own entry points from outside:
+- [ ] **Step 8: Run every test, lint, typecheck, build** — Expected: PASS. Then prove the packed package works for a consumer, types included: `tsc` must find `dist/api/schema.d.ts` behind `dist/core/types.d.ts`, and each entry point must import.
 
 ```bash
-npm run build && npm pack --dry-run 2>&1 | grep -c "dist/" && node -e "import('@quillet/sdk').then(m => console.log(Object.keys(m).length))" --input-type=module 2>/dev/null || node --input-type=module -e "import('./dist/core/index.js').then(m => console.log('core', Object.keys(m).length)); import('./dist/node/index.js').then(m => console.log('node', Object.keys(m).length)); import('./dist/next/index.js').then(m => console.log('next', Object.keys(m).length))"
+npm run build && npm pack --pack-destination /tmp >/dev/null
+rm -rf /tmp/quillet-consumer && mkdir -p /tmp/quillet-consumer && cd /tmp/quillet-consumer
+npm init -y >/dev/null && npm install --no-audit --no-fund /tmp/quillet-sdk-0.1.0.tgz typescript@^6 @types/node@^26 >/dev/null
+cat > check.ts <<'TS'
+import { createClient, type Document, type Listing } from '@quillet/sdk'
+import { quillet } from '@quillet/sdk/node'
+import { quilletNext, assetRoute } from '@quillet/sdk/next'
+const q = createClient({ apiUrl: 'https://x', project: 'p', env: 'e', key: { id: 'a', secret: 'b' }, refs: 3, cache: { ttl: 0 }, assets: { mode: 'proxy', path: '/media', proxyPublic: false, maxAge: 300 }, retry: { attempts: 2 } })
+const d: Promise<Document<{ title: string }>> = q.get<{ title: string }>('k')
+const l: Promise<Listing> = q.list()
+void [d, l, quillet, quilletNext, assetRoute]
+TS
+npx tsc --strict --module nodenext --moduleResolution nodenext --target es2023 --noEmit check.ts && echo "consumer typecheck ok"
+node --input-type=module -e "const c = await import('@quillet/sdk'); const n = await import('@quillet/sdk/node'); const x = await import('@quillet/sdk/next'); console.log(Object.keys(c).length, Object.keys(n).length, Object.keys(x).length)"
+cd -
 ```
-Expected: three lines with counts, none zero.
+Expected: `consumer typecheck ok`, then three non-zero counts. A `Cannot find module '../api/schema.js'` here means the wire types were not emitted; see Task 1 Step 2.
 
 - [ ] **Step 9: Commit** — `feat: wire the core, node and next entry points`.
 
@@ -3373,8 +3475,15 @@ Add `'test/**/*.smoke.test.ts'` to `include` in `vitest.config.ts` (the glob `te
 
 `test/smoke/delivery.smoke.test.ts`:
 ```ts
-import { describe, expect, it } from 'vitest'
-import { createAssetHandler, createClient, isAsset, walk, type Asset } from '../../src/core/index.js'
+import { beforeAll, describe, expect, it } from 'vitest'
+import {
+  createAssetHandler,
+  createClient,
+  isAsset,
+  walk,
+  type Asset,
+  type QuilletClient,
+} from '../../src/core/index.js'
 import { loadConfig } from '../../src/node/config.js'
 
 const e = process.env
@@ -3384,25 +3493,31 @@ const enabled = Boolean(
 if (!enabled) console.log('smoke: QUILLET_SMOKE_URL, _PROJECT, _ENV, _KEY_ID and _KEY_SECRET are not all set; skipping')
 
 describe.skipIf(!enabled)('delivery smoke', () => {
+  // A skipped describe still runs this callback to collect its tests, so
+  // nothing that needs the credentials may run here — only in beforeAll.
   let requests = 0
-  const counting: typeof fetch = (input, init) => {
-    requests++
-    return globalThis.fetch(input, init)
-  }
-  const config = loadConfig(
-    { fetch: counting },
-    {
-      env: {
-        QUILLET_API_URL: e.QUILLET_SMOKE_URL,
-        QUILLET_PROJECT: e.QUILLET_SMOKE_PROJECT,
-        QUILLET_ENV: e.QUILLET_SMOKE_ENV,
-        QUILLET_KEY_ID: e.QUILLET_SMOKE_KEY_ID,
-        QUILLET_KEY_SECRET: e.QUILLET_SMOKE_KEY_SECRET,
+  let q: QuilletClient
+
+  beforeAll(() => {
+    const counting: typeof fetch = (input, init) => {
+      requests++
+      return globalThis.fetch(input, init)
+    }
+    const config = loadConfig(
+      { fetch: counting },
+      {
+        env: {
+          QUILLET_API_URL: e.QUILLET_SMOKE_URL,
+          QUILLET_PROJECT: e.QUILLET_SMOKE_PROJECT,
+          QUILLET_ENV: e.QUILLET_SMOKE_ENV,
+          QUILLET_KEY_ID: e.QUILLET_SMOKE_KEY_ID,
+          QUILLET_KEY_SECRET: e.QUILLET_SMOKE_KEY_SECRET,
+        },
+        cwd: '/',
       },
-      cwd: '/',
-    },
-  )
-  const q = createClient(config)
+    )
+    q = createClient(config)
+  })
 
   it('lists, walks a few documents, and revalidates with a 304', async () => {
     const listing = await q.list()
@@ -3551,7 +3666,9 @@ export const q = quilletNext()
 
 Every read is tagged `quillet`, `quillet:<project>/<env>` and `quillet:<key>` (or
 `quillet:list:<prefix>`), so `revalidateTag('quillet:docs/intro')` refreshes one page and
-`revalidateTag('quillet')` everything. Next's data cache is the cache; the SDK's own is off.
+`revalidateTag('quillet')` everything. Next's data cache is the cache; the SDK's own is off. Next
+caches nothing unless told, so every read is stored for `revalidate` seconds — 60 by default,
+`quilletNext({}, { revalidate: false })` to keep it until a tag is revalidated.
 
 ## Development
 
@@ -3642,4 +3759,6 @@ Not part of this plan's execution. Spec §5.4 names it as the one prerequisite f
 
 **Type consistency.** `Transport` is `{ config, fetch }` in Task 1 and what Task 3's handler and Task 6's `assetRoute` take; `QuilletClient` from Task 2 carries both fields. `ClientDependencies.cache: null` in Task 2 is what Task 6's `quilletNext` passes. `Vars` and `Missing` from Task 4 are the types Task 6 adds to `GetOptions`. `basicAuth` lives in `auth.ts` (Task 1) and is re-exported from `transport.ts` for the Task 2 test. `ETAG_HEADER_PREFIX` is exported from `typegen.ts` and used by its test and the bin.
 
-**Known judgment calls for the implementer.** `createRequire` for `quillet.config.ts` relies on Node's native type stripping; the config test only covers `.mjs`, and `.ts` is documented as working on Node 22.18+ and 26. The `invokedDirectly` guard in the bin compares `import.meta.url` with `process.argv[1]`; if npm's symlinked bin makes it miss on some platform, switch to a separate `src/node/cli.ts` that imports `main` and calls it unconditionally, and point `bin` at that.
+**Known judgment calls for the implementer.** `createRequire` for `quillet.config.ts` relies on Node's native type stripping; the config test only covers `.mjs`, and `.ts` is documented as working on Node 22.18+ and 26.
+
+**Review round 1 (2026-09-18), all applied:** wire types are generated as `.ts` so `tsc` publishes their declarations, proven by a packed-consumer typecheck in Task 6; the bin is a separate `cli.ts` executable because an `import.meta.url` guard fails through npm's symlink, proven through a symlink in Task 5; the proxy forwards `Content-Security-Policy`, which the CMS sets on SVGs; the smoke suite builds its client in `beforeAll` so a skipped run cannot throw at collection; `walk` lists at depth 10 by default because a listing answers one level; `quilletNext` sets `next.revalidate` (default 60) because Next 15 caches nothing unless told; `walk` consumes a bounded queue so yielded documents are released.
