@@ -37,6 +37,15 @@ describe('findConfigFile', () => {
     )
     expect(findConfigFile(dir(), {})).toBeNull()
   })
+  it('says so when QUILLET_CONFIG points at nothing', () => {
+    const root = dir()
+    expect(() => findConfigFile(root, { QUILLET_CONFIG: join(root, 'missing.json') })).toThrow(
+      /QUILLET_CONFIG points at .*missing\.json, which does not exist/,
+    )
+    expect(() => findConfigFile(root, { QUILLET_CONFIG: join(root, 'missing.json') })).toThrow(
+      ConfigError,
+    )
+  })
 })
 
 describe('readConfigFile', () => {
@@ -62,6 +71,14 @@ describe('readConfigFile', () => {
     expect(() => readConfigFile(join(root, '.quilletrc'), {})).toThrow(
       /\$\{NOPE\} in .*\.quilletrc is not set/,
     )
+  })
+  it('refuses a credential variable as a ${VAR} source', () => {
+    for (const name of ['QUILLET_KEY_SECRET', 'QUILLET_KEY_ID', 'QUILLET_MANAGEMENT_KEY']) {
+      const root = dir({ '.quilletrc': `{ "apiUrl": "\${${name}}" }` })
+      expect(() => readConfigFile(join(root, '.quilletrc'), { [name]: 'sec' })).toThrow(
+        new RegExp(`\\$\\{${name}\\} in .*\\.quilletrc is refused.*may not be substituted`, 's'),
+      )
+    }
   })
   it('refuses a key in the file', () => {
     const root = dir({ '.quilletrc': '{ "key": { "id": "x", "secret": "y" } }' })
@@ -160,5 +177,24 @@ describe('loadConfig', () => {
     expect(loadConfig({ apiUrl: 'https://cms.test/' }, { cwd: dir(), env }).apiUrl).toBe(
       'https://cms.test',
     )
+  })
+
+  it('refuses a project or env that is not a slug, naming the field', () => {
+    const env = FULL
+    expect(() => loadConfig({ project: 'Bad Slug' }, { cwd: dir(), env })).toThrow(/project/)
+    expect(() => loadConfig({ project: '../..' }, { cwd: dir(), env })).toThrow(/project/)
+    expect(() => loadConfig({ env: 'Main' }, { cwd: dir(), env })).toThrow(/env must be a slug/)
+    expect(loadConfig({ project: 'a-1', env: 'main' }, { cwd: dir(), env }).project).toBe('a-1')
+  })
+
+  it('never prints the apiUrl it refuses, since a ${VAR} may have made it a secret', () => {
+    let message = ''
+    try {
+      loadConfig({ apiUrl: 'sup3rs3cret' }, { cwd: dir(), env: FULL })
+    } catch (error) {
+      message = (error as Error).message
+    }
+    expect(message).toMatch(/apiUrl must be an origin like https:\/\/cms\.example\.com/)
+    expect(message).not.toContain('sup3rs3cret')
   })
 })
