@@ -16,7 +16,9 @@ Non-secret settings live in `.quilletrc` (JSON, safe to commit) at your project 
 { "apiUrl": "https://cms.example.com", "project": "marketing-site", "assets": { "path": "/media" } }
 ```
 
-The environment, key id and secret come **only** from environment variables:
+The key id and secret come **only** from environment variables — a `key` in the config file is
+refused. The environment is `QUILLET_ENV`, which overrides an `env` the file may carry as a local
+default:
 
 ```bash
 QUILLET_ENV=prod
@@ -108,9 +110,11 @@ export const q = quilletNext()
 
 Every read is tagged `quillet`, `quillet:<project>/<env>` and `quillet:<key>` (or
 `quillet:list:<prefix>`), so `revalidateTag('quillet:docs/intro')` refreshes one page and
-`revalidateTag('quillet')` everything. Next's data cache is the cache; the SDK's own is off. Next
-caches nothing unless told, so every read is stored for `revalidate` seconds — 60 by default,
-`quilletNext({}, { revalidate: false })` to keep it until a tag is revalidated.
+`revalidateTag('quillet')` everything. Only content reads and listings are cached: asset bytes and
+a pinned `at=` read are fetched `no-store`, so no private file's bytes are ever stored there.
+Next's data cache is the cache; the SDK's own is off. Next caches nothing unless told, so every
+read is stored for `revalidate` seconds — 60 by default, `quilletNext({}, { revalidate: false })`
+to keep it until a tag is revalidated.
 
 ## Development
 
