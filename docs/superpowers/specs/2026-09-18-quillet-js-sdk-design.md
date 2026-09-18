@@ -128,7 +128,7 @@ for await (const { item, document } of q.walk('docs/')) { /* build a page */ }
 |---|---|---|
 | `get<T>(key, { locale?, at?, refs?, vars? })` | `GET /d/v1/:project/:env/content/:key` | `Document<T>` |
 | `list(prefix?, { locale?, depth?, tags?, at? })` | `GET /d/v1/:project/:env/list` | `Listing` |
-| `walk(prefix?, { locale?, depth?, tags?, refs?, vars?, concurrency? })` | `list` then `get` per item | `AsyncIterable<{ item: ListingItem; document: Document }>` |
+| `walk(prefix?, { locale?, depth?, tags?, refs?, vars?, concurrency? })` | `list` at `depth` (default 10, the API's maximum) then `get` per item | `AsyncIterable<{ item: ListingItem; document: Document }>` |
 | `tree(prefix?, { locale?, depth?, tags? })` | `list` | `FolderNode` |
 | `invalidate(key?)` | — | `void` |
 | `assets` | — | §5 |
@@ -137,7 +137,7 @@ for await (const { item, document } of q.walk('docs/')) { /* build a page */ }
 
 Keys are sent as written, segment by segment, never URL-encoded as a whole, because the route's `key` parameter is a wildcard path. A key that does not match `^[a-z0-9][a-z0-9_-]*(/[a-z0-9][a-z0-9_-]*)*$` is refused client-side with `QuilletError` code `invalid_key` before any request, so a typo is a clear error rather than a 404.
 
-`walk` fetches the listing once, then documents with a bounded number in flight (default 4), yielding in listing order. It stops on the first error and rethrows it; a build that wants to continue past a missing document catches around `get` itself.
+`walk` fetches the listing once — at `depth` 10, the API's maximum, unless told otherwise, because a listing answers one level by default and a walk means everything below — then documents with a bounded number in flight (default 4), yielding in listing order and releasing each document once it is yielded. It stops on the first error and rethrows it; a build that wants to continue past a missing document catches around `get` itself.
 
 ### 4.2 Authentication
 
@@ -217,7 +217,7 @@ const handle = createAssetHandler(q)   // (request: Request) => Promise<Response
 Given a request whose path is `<assets.path>/<id>` (the id is 26 lowercase base32 characters; anything else is a 404 without a request upstream), the handler:
 
 1. Fetches `GET {apiUrl}/d/v1/{project}/assets/{id}` with `w` and `f` copied from the incoming query, and the incoming `Range` and `If-None-Match` headers forwarded. It authenticates with the delivery key as HTTP basic (§5.4).
-2. Streams the upstream body back unchanged, with these headers forwarded: `Content-Type`, `Content-Length`, `Content-Range`, `Accept-Ranges`, `ETag`, `Content-Disposition`, `X-Content-Type-Options`. Status 200, 206, 304 and 416 pass through as they are.
+2. Streams the upstream body back unchanged, with these headers forwarded: `Content-Type`, `Content-Length`, `Content-Range`, `Accept-Ranges`, `ETag`, `Content-Disposition`, `X-Content-Type-Options`, and `Content-Security-Policy`, which the CMS sets on an SVG so a script inside it cannot run on the reader's origin — and a proxy serves it on the site's own origin, where that matters most. Status 200, 206, 304 and 416 pass through as they are.
 3. Replaces `Cache-Control` with `private, max-age=<assets.maxAge>` (default 300). Never `public`, never `immutable`: the site is the authority on who may read this, and a shared cache in front of it must not decide otherwise. For a public file in `proxyPublic` mode the upstream's own year-long header is forwarded instead.
 4. Answers upstream 404 with a bare 404, 401 and 403 with 404 as well (the key has no right to the file, and the reader learns nothing), and anything else with 502, logging the upstream status once.
 
@@ -296,7 +296,7 @@ import { q } from '@/lib/quillet'
 export const { GET, HEAD } = assetRoute(q)
 ```
 
-`quilletNext(overrides?)` loads config as `quillet()` does and injects a `fetch` that adds `next: { tags: ['quillet', 'quillet:<project>/<env>', 'quillet:<key>'] }` to every content read and `'quillet:list:<prefix>'` to every listing, so `revalidateTag('quillet')` purges everything Quillet-sourced and `revalidateTag('quillet:docs/intro')` one page. The SDK's own in-memory cache is turned off under Next (`ttl: 0` with no store), because Next's data cache is the cache and two layers would disagree about freshness. `at` reads pass `cache: 'no-store'`.
+`quilletNext(overrides?)` loads config as `quillet()` does and injects a `fetch` that adds `next: { tags: ['quillet', 'quillet:<project>/<env>', 'quillet:<key>'] }` to every content read and `'quillet:list:<prefix>'` to every listing, so `revalidateTag('quillet')` purges everything Quillet-sourced and `revalidateTag('quillet:docs/intro')` one page. Next 15 caches a fetch only when told to, so every read also carries `next.revalidate`: 60 seconds by default, or the `revalidate` option of `quilletNext` (`false` keeps an entry until its tag is revalidated). The SDK's own in-memory cache is turned off under Next (`ttl: 0` with no store), because Next's data cache is the cache and two layers would disagree about freshness. `at` reads pass `cache: 'no-store'`.
 
 `assetRoute(q)` returns `{ GET, HEAD }` wrapping `createAssetHandler(q)`. The handlers read the request, so Next treats the route as dynamic without any export. The route file must live where `assets.path` points (`app/media/[id]/route.ts` for the default). A site that gates private files by reader checks its session in that file before delegating to the handler.
 
@@ -309,7 +309,7 @@ quillet-js/
   tsconfig.json               strict, NodeNext, declaration, outDir dist
   openapi.json                copied from quillet-cms; refreshed by `npm run api:sync -- <path>`
   src/
-    api/schema.d.ts           generated by openapi-typescript from openapi.json; committed
+    api/schema.ts             generated by openapi-typescript from openapi.json; committed — a .ts so tsc emits its declarations into dist
     core/                     client.ts cache.ts errors.ts keys.ts assets.ts asset-handler.ts
                               interpolate.ts markdown.ts walk.ts types.ts index.ts
     node/                     config.ts (search, ${VAR}, env, validation) listener.ts typegen.ts bin.ts index.ts
