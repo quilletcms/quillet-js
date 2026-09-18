@@ -1,1 +1,122 @@
-# quillet-js
+# @quillet/sdk
+
+The read client for [Quillet](https://github.com/quilletcms/quillet-cms)'s delivery API. It fetches
+published content, keeps private files behind your own server, renders `{{ variables }}` and
+Markdown, and generates TypeScript types for your schemas. Node 22+ and Next.js 15+ (App Router).
+
+```bash
+npm install @quillet/sdk
+```
+
+## Configure
+
+Non-secret settings live in `.quilletrc` (JSON, safe to commit) at your project root:
+
+```json
+{ "apiUrl": "https://cms.example.com", "project": "marketing-site", "assets": { "path": "/media" } }
+```
+
+The environment, key id and secret come **only** from environment variables:
+
+```bash
+QUILLET_ENV=prod
+QUILLET_KEY_ID=app_…        # a delivery key from the Keys page
+QUILLET_KEY_SECRET=…
+```
+
+Every setting: `apiUrl`, `project`, `env`, `locale`, `refs` (0–5, default 3), `cache.ttl` (seconds,
+default 0 = revalidate every read), `assets.mode` (`proxy` | `signed`), `assets.path` (`/media`),
+`assets.proxyPublic`, `assets.maxAge` (300), `retry.attempts` (2). Any string may hold `${VAR}`.
+Environment variables `QUILLET_API_URL`, `QUILLET_PROJECT`, `QUILLET_LOCALE` and `QUILLET_CONFIG`
+(a path to the file) are also read. Code overrides env, env overrides the file.
+
+## Read
+
+```ts
+import { quillet } from '@quillet/sdk/node'
+
+const q = quillet()
+const hero = await q.get<Hero>('landing/hero', { locale: 'de-DE', vars: { user_name: 'Iegor' } })
+const nav = await q.list('docs/', { depth: 2 })
+const tree = await q.tree('docs/')
+for await (const { item, document } of q.walk('docs/')) {
+  // build a page per document
+}
+```
+
+`get` returns the API's resolved document: `content`, `_meta` (which locale answered, what fell
+back, version, references and assets reached). `list` returns items without bodies. `walk` fetches
+every document under a prefix, four at a time. Errors are `NotFoundError`, `UnauthorizedError`,
+`RateLimitedError`, `NetworkError`, all `QuilletError` with `status`, `code` and `details`.
+
+## Private files
+
+Every asset in a document arrives as an `Asset` with `url` (what to render) and `originUrl` (what
+the API answered). By default a private file's `url` points at your own site, `/media/<id>`, and
+you mount the proxy there:
+
+```ts
+// Next.js: app/media/[id]/route.ts
+import { assetRoute } from '@quillet/sdk/next'
+import { q } from '@/lib/quillet'
+export const { GET, HEAD } = assetRoute(q)
+
+// Node: http.createServer(nodeAssetListener(q))
+```
+
+The proxy streams bytes from Quillet with your delivery key, so the reader never sees Quillet's
+host or a token. The delivery key must hold the `assets:private` scope. `q.assets.signedUrl(asset)`
+gives you the API's own signed URL when you want it, and `q.assets.srcset(asset)` builds a
+`srcset` from the widths the image offers. Set `assets.mode` to `signed` to skip the proxy.
+
+Who may see a private file is your decision: check the reader's session in the route before
+calling the handler.
+
+## Variables and Markdown
+
+```ts
+import { interpolate, renderMarkdown } from '@quillet/sdk'
+
+interpolate('hello {{ user_name }}!', { user_name: 'Iegor' }) // hello Iegor!
+await renderMarkdown(doc.content) // HTML, sanitised; { allowHtml: true } keeps raw HTML
+```
+
+`{{ name }}` and `{{ a.b }}`, nothing else. A missing variable is kept as written, or pass
+`missing: 'empty'` or `'throw'`. `get` and `walk` take `vars` and apply them to the whole body.
+
+`renderMarkdown` sanitises its output by default. `{ allowHtml: true }` turns sanitising **off**
+entirely — raw HTML in the Markdown reaches the page as written, script tags included — so pass it
+only for content you trust, never for anything a reader or an untrusted editor can influence.
+
+## Types
+
+```bash
+QUILLET_MANAGEMENT_KEY=cli_…:… npx quillet-sdk types --out src/quillet.d.ts
+```
+
+Generates an interface per schema and a `Schemas` map from your environment, using a `cli` key
+with `content:read`. Runs in `prebuild`; a second run answers a 304 and rewrites nothing. Then
+`q.get<Schemas['hero']>('landing/hero')`.
+
+## Next.js
+
+```ts
+// lib/quillet.ts
+import { quilletNext } from '@quillet/sdk/next'
+export const q = quilletNext()
+```
+
+Every read is tagged `quillet`, `quillet:<project>/<env>` and `quillet:<key>` (or
+`quillet:list:<prefix>`), so `revalidateTag('quillet:docs/intro')` refreshes one page and
+`revalidateTag('quillet')` everything. Next's data cache is the cache; the SDK's own is off. Next
+caches nothing unless told, so every read is stored for `revalidate` seconds — 60 by default,
+`quilletNext({}, { revalidate: false })` to keep it until a tag is revalidated.
+
+## Development
+
+```bash
+nvm use && npm install
+npm test            # unit; set QUILLET_SMOKE_URL/_PROJECT/_ENV/_KEY_ID/_KEY_SECRET to run the smoke suite too
+npm run lint && npm run typecheck && npm run build
+npm run api:sync -- ../quillet-cms/openapi.json   # refresh the wire types from the CMS
+```
