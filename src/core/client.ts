@@ -187,7 +187,10 @@ export function createClient(config: QuilletConfig, deps: ClientDependencies = {
         children: [],
       }
       nodes.set(path, node)
-      nodeFor(parentOf(path)).children.push(node)
+      // A path whose parent is itself — the root of a listing answered under a
+      // different prefix — is left unattached rather than made its own child.
+      const parent = parentOf(path)
+      if (parent !== path) nodeFor(parent).children.push(node)
       return node
     }
     for (const folder of listing.folders) {
@@ -216,8 +219,13 @@ export function createClient(config: QuilletConfig, deps: ClientDependencies = {
     cache.deleteWhere((url) => url === base || url.startsWith(`${base}?`))
   }
 
+  // `config.key` still reads, but it is not enumerable: a `console.log(q)` or a
+  // `JSON.stringify(q.config)` in a handler must not put the secret in a log.
+  const exposed: QuilletConfig = { ...config }
+  Object.defineProperty(exposed, 'key', { value: config.key, enumerable: false, writable: false })
+
   return {
-    config,
+    config: exposed,
     fetch: fetchImpl,
     get,
     list,

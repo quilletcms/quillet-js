@@ -56,7 +56,9 @@ export function createAssetHandler(
       if (value !== null) upstream.searchParams.set(name, value)
     }
     const headers = new Headers({ authorization })
-    for (const name of ['range', 'if-none-match']) {
+    // `if-range` travels with `range`: without it the upstream cannot tell a
+    // resumed download from a fresh one and would answer the wrong bytes.
+    for (const name of ['range', 'if-none-match', 'if-range']) {
       const value = request.headers.get(name)
       if (value !== null) headers.set(name, value)
     }
@@ -86,6 +88,8 @@ export function createAssetHandler(
       const value = res.headers.get(name)
       if (value !== null) out.set(name, value)
     }
+    // A 304 carries no body, so an upstream Content-Length would only mislead.
+    if (res.status === 304) out.delete('content-length')
     const upstreamCache = res.headers.get('cache-control') ?? ''
     out.set(
       'cache-control',

@@ -4,6 +4,7 @@ import { createClient } from '../../src/core/client.js'
 import { NotFoundError, RateLimitedError, UnauthorizedError } from '../../src/core/errors.js'
 import { fakeFetch, jsonResponse, sequence } from '../helpers/fake-fetch.js'
 import { testConfig } from '../helpers/config.js'
+import type { FolderNode } from '../../src/core/types.js'
 import document from '../fixtures/document.json' with { type: 'json' }
 import listing from '../fixtures/listing.json' with { type: 'json' }
 
@@ -137,6 +138,30 @@ describe('list and tree', () => {
     expect(tree.children.map((c) => c.path)).toEqual(['docs/reference/', 'docs/guides/'])
     expect(tree.children[0].items[0].key).toBe('docs/reference/api')
     expect(tree.children[1].description).toBeNull()
+  })
+
+  it('never makes a node its own child when a folder sits outside the prefix', async () => {
+    const stray = {
+      ...listing,
+      folders: [
+        ...listing.folders,
+        { title: 'Other', description: null, order: 3, path: 'other/' },
+      ],
+    }
+    const { fetch } = fakeFetch(() => jsonResponse(stray))
+    const tree = await createClient(testConfig({ fetch })).tree('docs/')
+    const seen = new Set<FolderNode>()
+    const walkTree = (node: FolderNode) => {
+      expect(seen.has(node)).toBe(false)
+      seen.add(node)
+      for (const child of node.children) {
+        expect(child).not.toBe(node)
+        walkTree(child)
+      }
+    }
+    walkTree(tree)
+    // The stray folder has no place under `docs/`, so it is simply dropped.
+    expect([...seen].map((n) => n.path)).toEqual(['docs/', 'docs/reference/', 'docs/guides/'])
   })
 })
 
@@ -276,5 +301,16 @@ describe('the store hands out copies', () => {
     first._meta.fallbacks.push('mutated')
     const second = await q.get('landing/hero')
     expect(second._meta.fallbacks).toEqual(document._meta.fallbacks)
+  })
+})
+
+describe('config on the client', () => {
+  it('keeps the key readable but out of every serialisation', () => {
+    const q = createClient(testConfig())
+    expect(q.config.key.secret).toBe('s3cret')
+    expect(q.config.key.id).toBe('app_test')
+    expect(JSON.stringify(q.config)).not.toContain('s3cret')
+    expect(Object.keys(q.config)).not.toContain('key')
+    expect(JSON.stringify(q.config)).toContain('https://cms.test')
   })
 })
