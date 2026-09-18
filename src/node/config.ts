@@ -124,7 +124,10 @@ export function readConfigFile(path: string, env: NodeJS.ProcessEnv): ConfigOver
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
     throw new ConfigError(`${file} must hold one object`)
   }
-  const object = substitute(raw, env, file) as Record<string, unknown>
+  // Dropped before substitution: a `${VAR}` the CLI's section relies on is the
+  // CLI's to resolve, and must not fail a site that never reads it.
+  const own = Object.fromEntries(Object.entries(raw as Record<string, unknown>).filter(([k]) => !CLI_KEYS.has(k)))
+  const object = substitute(own, env, file) as Record<string, unknown>
   if ('key' in object) {
     throw new ConfigError(
       `key.id and key.secret belong in QUILLET_KEY_ID and QUILLET_KEY_SECRET, not in ${basename(file)}`,
@@ -134,7 +137,6 @@ export function readConfigFile(path: string, env: NodeJS.ProcessEnv): ConfigOver
   if (unknown.length) {
     throw new ConfigError(`${file} has unknown keys: ${unknown.join(', ')}`)
   }
-  for (const k of CLI_KEYS) delete object[k]
   return object as ConfigOverrides
 }
 

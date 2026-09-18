@@ -97,6 +97,10 @@ describe('readConfigFile', () => {
         '{ "sync": { "contentDir": "content", "scope": [{ "prefix": "docs/" }] }, "nope": true }',
     })
     expect(() => readConfigFile(join(withUnknown, '.quilletrc'), {})).toThrow(/nope/)
+    const withVar = dir({
+      '.quilletrc': '{ "project": "acme", "sync": { "contentDir": "${CLI_ONLY_VAR}", "scope": [] } }',
+    })
+    expect(readConfigFile(join(withVar, '.quilletrc'), {})).toEqual({ project: 'acme' })
   })
 
   it('refuses unknown keys and invalid JSON', () => {
