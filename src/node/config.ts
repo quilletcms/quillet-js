@@ -126,7 +126,9 @@ export function readConfigFile(path: string, env: NodeJS.ProcessEnv): ConfigOver
   }
   // Dropped before substitution: a `${VAR}` the CLI's section relies on is the
   // CLI's to resolve, and must not fail a site that never reads it.
-  const own = Object.fromEntries(Object.entries(raw as Record<string, unknown>).filter(([k]) => !CLI_KEYS.has(k)))
+  const own = Object.fromEntries(
+    Object.entries(raw as Record<string, unknown>).filter(([k]) => !CLI_KEYS.has(k)),
+  )
   const object = substitute(own, env, file) as Record<string, unknown>
   if ('key' in object) {
     throw new ConfigError(

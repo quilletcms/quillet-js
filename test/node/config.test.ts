@@ -98,7 +98,8 @@ describe('readConfigFile', () => {
     })
     expect(() => readConfigFile(join(withUnknown, '.quilletrc'), {})).toThrow(/nope/)
     const withVar = dir({
-      '.quilletrc': '{ "project": "acme", "sync": { "contentDir": "${CLI_ONLY_VAR}", "scope": [] } }',
+      '.quilletrc':
+        '{ "project": "acme", "sync": { "contentDir": "${CLI_ONLY_VAR}", "scope": [] } }',
     })
     expect(readConfigFile(join(withVar, '.quilletrc'), {})).toEqual({ project: 'acme' })
   })
