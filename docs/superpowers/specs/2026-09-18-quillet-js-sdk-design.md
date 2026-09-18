@@ -29,7 +29,7 @@ Out, and why:
 
 ### 1.2 Runtimes
 
-Node 22 or later for the Node and Next entry points; the package is developed and tested on Node 26 (pinned in `.nvmrc`, as the CMS is). Next.js 15 or later, App Router only. The core entry point uses only `fetch`, `Request`, `Response`, `ReadableStream`, `URL` and `TextEncoder`, and no Node built-in, so it is importable from a React Server Component or an edge route without a bundler complaint.
+Node 22.12 or later for the Node and Next entry points (the config loader relies on `require()` of ES modules); the package is developed and tested on Node 26 (pinned in `.nvmrc`, as the CMS is). Next.js 15 or later, App Router only. The core entry point uses only `fetch`, `Request`, `Response`, `ReadableStream`, `URL` and `TextEncoder`, and no Node built-in, so it is importable from a React Server Component or an edge route without a bundler complaint.
 
 ## 2. Package shape
 
@@ -58,7 +58,7 @@ Highest wins:
 
 ### 3.2 The file
 
-Searched from the working directory upward, first hit wins: `.quilletrc`, `.quilletrc.json`, `quillet.config.js`, `quillet.config.mjs`, `quillet.config.ts`. `.quilletrc` and `.quilletrc.json` are JSON. `quillet.config.*` is imported with `import()` and must default-export the same object; `.ts` works where Node strips types natively (23.6+, and 26) and otherwise fails with the loader's own error, which the SDK wraps as `ConfigError` naming the file. `QUILLET_CONFIG=<path>` names a file explicitly and skips the search.
+Searched from the working directory upward, first hit wins: `.quilletrc`, `.quilletrc.json`, `quillet.config.js`, `quillet.config.mjs`, `quillet.config.ts`. `.quilletrc` and `.quilletrc.json` are JSON. `quillet.config.*` is loaded synchronously through `createRequire` and must default-export the same object, so `quillet()` can be called at module top level without `await`; a config module therefore cannot use top-level `await`. `require()` of an ES module needs Node 22.12 or later, which is the package's floor; `.ts` works where Node strips types natively (22.18+, and 26) and otherwise fails with the loader's own error, which the SDK wraps as `ConfigError` naming the file. `QUILLET_CONFIG=<path>` names a file explicitly and skips the search.
 
 ```json
 {
