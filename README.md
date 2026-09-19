@@ -76,7 +76,9 @@ export const { GET, HEAD } = assetRoute(q)
 The proxy streams bytes from Quillet with your delivery key, so the reader never sees Quillet's
 host or a token. The delivery key must hold the `assets:private` scope. `q.assets.signedUrl(asset)`
 gives you the API's own signed URL when you want it, and `q.assets.srcset(asset)` builds a
-`srcset` from the widths the image offers. Set `assets.mode` to `signed` to skip the proxy.
+`srcset` from the widths the image offers. Set `assets.mode` to `signed` to skip the proxy. The
+listener answers `405` to anything but `GET` and `HEAD` and `400` to a request it cannot read, and
+never throws into your server.
 
 Who may see a private file is your decision: check the reader's session in the route before
 calling the handler.
