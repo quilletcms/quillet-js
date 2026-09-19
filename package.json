@@ -43,7 +43,8 @@
     "lint": "eslint . && prettier --check .",
     "format": "prettier --write .",
     "api:sync": "node scripts/api-sync.mjs",
-    "api:types": "openapi-typescript openapi.json -o src/api/schema.ts"
+    "api:types": "openapi-typescript openapi.json -o src/api/schema.ts",
+    "prepare": "npm run build"
   },
   "dependencies": {
     "rehype-sanitize": "^6.0.0",
