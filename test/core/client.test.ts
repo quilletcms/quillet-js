@@ -207,6 +207,49 @@ describe('walk', () => {
     expect(calls[1].url).toContain('depth=2')
   })
 
+  it('lists a folder ten levels down in turn, which one listing cannot see past', async () => {
+    const deep = 'docs/a/b/c/d/e/f/g/h/i/j/'
+    const { fetch, calls } = fakeFetch((url) => {
+      if (!url.pathname.endsWith('/list')) {
+        return jsonResponse(docFor(decodeURIComponent(url.pathname.split('/content/')[1])))
+      }
+      // The CMS reports a folder at the depth limit and drops the items under it.
+      return jsonResponse(
+        url.searchParams.get('prefix') === deep
+          ? {
+              ...listing,
+              prefix: deep,
+              folders: [],
+              items: [{ ...listing.items[0], key: `${deep}k` }],
+            }
+          : {
+              ...listing,
+              folders: [{ title: null, description: null, order: null, path: deep }],
+              items: [],
+            },
+      )
+    })
+    const q = createClient(testConfig({ fetch }))
+    const listed = () =>
+      calls
+        .filter((c) => c.url.includes('/list'))
+        .map((c) => new URL(c.url).searchParams.get('prefix'))
+
+    const keys: string[] = []
+    for await (const { item, document } of q.walk('docs/')) {
+      expect(document.key).toBe(item.key)
+      keys.push(item.key)
+    }
+    expect(keys).toEqual([`${deep}k`])
+    expect(listed()).toEqual(['docs/', deep])
+
+    // Told a depth, it lists once and stops there.
+    const before = calls.length
+    for await (const entry of q.walk('docs/', { depth: 10 })) void entry
+    expect(listed()).toHaveLength(3)
+    expect(calls.length - before).toBe(1)
+  })
+
   it('keeps at most `concurrency` documents pending, releasing each once yielded', async () => {
     // Every document body is large; with concurrency 1 the generator may hold
     // one at a time. The fake counts bodies handed out minus bodies yielded.
