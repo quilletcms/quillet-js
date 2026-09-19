@@ -20,6 +20,9 @@ export function nodeAssetListener(
     if (method !== 'GET' && method !== 'HEAD') {
       res.statusCode = 405
       res.setHeader('allow', 'GET, HEAD')
+      // Every reply the handler builds itself is `no-store`; these two are replies
+      // it would have built, so a cache must not keep them either.
+      res.setHeader('cache-control', 'no-store')
       res.end()
       return
     }
@@ -35,6 +38,7 @@ export function nodeAssetListener(
       request = new Request(`http://localhost${req.url ?? '/'}`, { method, headers })
     } catch {
       res.statusCode = 400
+      res.setHeader('cache-control', 'no-store')
       res.end()
       return
     }

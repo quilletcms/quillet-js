@@ -1,5 +1,4 @@
-import { createServer, type Server } from 'node:http'
-import type { IncomingMessage, ServerResponse } from 'node:http'
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import { connect } from 'node:net'
 import { afterEach, describe, expect, it } from 'vitest'
 import { nodeAssetListener } from '../../src/node/listener.js'
@@ -77,6 +76,7 @@ describe('nodeAssetListener', () => {
     )
     expect(answer.startsWith('HTTP/1.1 405')).toBe(true)
     expect(answer.toLowerCase()).toContain('allow: get, head')
+    expect(answer.toLowerCase()).toContain('cache-control: no-store')
     expect(calls).toHaveLength(0)
     const res = await globalThis.fetch(`${origin}/media/${ID}`)
     expect(res.status).toBe(200)
@@ -87,11 +87,15 @@ describe('nodeAssetListener', () => {
     const listener = nodeAssetListener({ config: testConfig(), fetch })
     // `http://localhost@` is a URL with an empty host, which no constructor accepts.
     const req = { method: 'GET', url: '@', headers: {} } as unknown as IncomingMessage
+    const set: [string, unknown][] = []
     let ended = false
     const res = {
       statusCode: 0,
       headersSent: false,
-      setHeader: () => res,
+      setHeader: (name: string, value: unknown) => {
+        set.push([name, value])
+        return res
+      },
       end: () => {
         ended = true
         return res
@@ -99,6 +103,7 @@ describe('nodeAssetListener', () => {
     } as unknown as ServerResponse
     expect(() => listener(req, res)).not.toThrow()
     expect(res.statusCode).toBe(400)
+    expect(set).toContainEqual(['cache-control', 'no-store'])
     expect(ended).toBe(true)
   })
 })
