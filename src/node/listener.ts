@@ -11,15 +11,33 @@ export function nodeAssetListener(
 ): (req: IncomingMessage, res: ServerResponse) => void {
   const handle = createAssetHandler(source)
   return (req, res) => {
-    const headers = new Headers()
-    for (const [name, value] of Object.entries(req.headers)) {
-      if (typeof value === 'string') headers.set(name, value)
-      else if (Array.isArray(value)) headers.set(name, value.join(', '))
+    // Before anything is built from the request. Node's parser accepts methods the
+    // Fetch `Request` constructor refuses (TRACE), and under a plain
+    // `http.createServer` a throw here is an uncaught exception that ends the
+    // process — one unauthenticated request. The handler would answer 405 to these
+    // anyway; this answers it first.
+    const method = req.method ?? 'GET'
+    if (method !== 'GET' && method !== 'HEAD') {
+      res.statusCode = 405
+      res.setHeader('allow', 'GET, HEAD')
+      res.end()
+      return
     }
-    const request = new Request(`http://${req.headers.host ?? 'localhost'}${req.url ?? '/'}`, {
-      method: req.method ?? 'GET',
-      headers,
-    })
+    let request: Request
+    try {
+      const headers = new Headers()
+      for (const [name, value] of Object.entries(req.headers)) {
+        if (typeof value === 'string') headers.set(name, value)
+        else if (Array.isArray(value)) headers.set(name, value.join(', '))
+      }
+      // A fixed origin: the handler reads only the path and the query, and `Host`
+      // is whatever the client chose to send — including something no URL holds.
+      request = new Request(`http://localhost${req.url ?? '/'}`, { method, headers })
+    } catch {
+      res.statusCode = 400
+      res.end()
+      return
+    }
     handle(request)
       .then(async (response) => {
         res.statusCode = response.status

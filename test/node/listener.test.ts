@@ -1,4 +1,6 @@
 import { createServer, type Server } from 'node:http'
+import type { IncomingMessage, ServerResponse } from 'node:http'
+import { connect } from 'node:net'
 import { afterEach, describe, expect, it } from 'vitest'
 import { nodeAssetListener } from '../../src/node/listener.js'
 import type { Transport } from '../../src/core/types.js'
@@ -18,6 +20,18 @@ async function listen(source: Transport): Promise<string> {
   const address = server.address()
   if (!address || typeof address === 'string') throw new Error('no port')
   return `http://127.0.0.1:${address.port}`
+}
+
+/** One request written straight to the socket, so the method is whatever the line says. */
+async function raw(origin: string, head: string): Promise<string> {
+  const { port } = new URL(origin)
+  return new Promise((resolve, reject) => {
+    const socket = connect(Number(port), '127.0.0.1', () => socket.write(head))
+    let text = ''
+    socket.on('data', (chunk) => (text += chunk.toString()))
+    socket.on('end', () => resolve(text))
+    socket.on('error', reject)
+  })
 }
 
 describe('nodeAssetListener', () => {
@@ -50,5 +64,41 @@ describe('nodeAssetListener', () => {
     const res = await globalThis.fetch(`${origin}/media/nope`)
     expect(res.status).toBe(404)
     expect(calls).toHaveLength(0)
+  })
+
+  it('answers 405 to a method the Request constructor refuses, and keeps serving', async () => {
+    const { fetch, calls } = fakeFetch(() => new Response('bytes!'))
+    const origin = await listen({ config: testConfig(), fetch })
+    // Node's parser accepts TRACE; `new Request` throws on it. Before this fix that
+    // throw was uncaught and ended the process.
+    const answer = await raw(
+      origin,
+      `TRACE /media/${ID} HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n`,
+    )
+    expect(answer.startsWith('HTTP/1.1 405')).toBe(true)
+    expect(answer.toLowerCase()).toContain('allow: get, head')
+    expect(calls).toHaveLength(0)
+    const res = await globalThis.fetch(`${origin}/media/${ID}`)
+    expect(res.status).toBe(200)
+  })
+
+  it('answers 400 when no request can be built from what arrived', async () => {
+    const { fetch } = fakeFetch(() => new Response('bytes!'))
+    const listener = nodeAssetListener({ config: testConfig(), fetch })
+    // `http://localhost@` is a URL with an empty host, which no constructor accepts.
+    const req = { method: 'GET', url: '@', headers: {} } as unknown as IncomingMessage
+    let ended = false
+    const res = {
+      statusCode: 0,
+      headersSent: false,
+      setHeader: () => res,
+      end: () => {
+        ended = true
+        return res
+      },
+    } as unknown as ServerResponse
+    expect(() => listener(req, res)).not.toThrow()
+    expect(res.statusCode).toBe(400)
+    expect(ended).toBe(true)
   })
 })
