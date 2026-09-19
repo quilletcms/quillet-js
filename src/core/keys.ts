@@ -7,8 +7,8 @@ const SINGLETON = '_singletons/' + SEGMENT
 
 /** A document key: one or more segments joined by `/` (CMS design §4.1). */
 export const KEY_PATTERN = new RegExp(`^(?:${SINGLETON}|${SEGMENT}(/${SEGMENT})*)$`)
-/** A folder prefix: empty, or segments each ending in `/`. */
-export const PREFIX_PATTERN = new RegExp(`^(${SEGMENT}/)*$`)
+/** A folder prefix: empty, segments each ending in `/`, or the reserved `_singletons/` alone. */
+export const PREFIX_PATTERN = new RegExp(`^(?:_singletons/|(${SEGMENT}/)*)$`)
 
 export function assertKey(key: string): void {
   if (KEY_PATTERN.test(key)) return

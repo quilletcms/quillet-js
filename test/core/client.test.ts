@@ -129,6 +129,13 @@ describe('list and tree', () => {
     expect(calls[0].url).toBe('https://cms.test/d/v1/acme/main/list')
   })
 
+  it('lists the singletons folder, which delivery serves', async () => {
+    const { fetch, calls } = fakeFetch(() => jsonResponse({ ...listing, prefix: '_singletons/' }))
+    const q = createClient(testConfig({ fetch }))
+    await q.list('_singletons/')
+    expect(new URL(calls[0].url).searchParams.get('prefix')).toBe('_singletons/')
+  })
+
   it('nests folders and items into a tree ordered by order then path', async () => {
     const { fetch } = fakeFetch(() => jsonResponse(listing))
     const tree = await createClient(testConfig({ fetch })).tree('docs/')
