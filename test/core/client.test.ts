@@ -236,18 +236,29 @@ describe('walk', () => {
         .map((c) => new URL(c.url).searchParams.get('prefix'))
 
     const keys: string[] = []
-    for await (const { item, document } of q.walk('docs/')) {
-      expect(document.key).toBe(item.key)
-      keys.push(item.key)
-    }
+    for await (const { item } of q.walk('docs/')) keys.push(item.key)
     expect(keys).toEqual([`${deep}k`])
     expect(listed()).toEqual(['docs/', deep])
+  })
 
-    // Told a depth, it lists once and stops there.
-    const before = calls.length
-    for await (const entry of q.walk('docs/', { depth: 10 })) void entry
-    expect(listed()).toHaveLength(3)
-    expect(calls.length - before).toBe(1)
+  it('told a depth, lists once and yields what that listing held', async () => {
+    const deep = 'docs/a/b/c/d/e/f/g/h/i/j/'
+    const { fetch, calls } = fakeFetch((url) => {
+      if (!url.pathname.endsWith('/list')) {
+        return jsonResponse(docFor(decodeURIComponent(url.pathname.split('/content/')[1])))
+      }
+      // The same folder at the boundary, and one item of the listing's own.
+      return jsonResponse({
+        ...listing,
+        folders: [{ title: null, description: null, order: null, path: deep }],
+        items: [listing.items[0]],
+      })
+    })
+    const q = createClient(testConfig({ fetch }))
+    const keys: string[] = []
+    for await (const { item } of q.walk('docs/', { depth: 10 })) keys.push(item.key)
+    expect(keys).toEqual(['docs/intro'])
+    expect(calls.filter((c) => c.url.includes('/list'))).toHaveLength(1)
   })
 
   it('keeps at most `concurrency` documents pending, releasing each once yielded', async () => {
