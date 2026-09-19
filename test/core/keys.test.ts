@@ -33,7 +33,8 @@ describe('assertKey', () => {
 
 describe('assertPrefix', () => {
   it('accepts the empty prefix, slash-terminated folders, and the singletons folder', () => {
-    // `_singletons/` is served and listed by delivery; `_schemas/` never reaches it.
+    // `_singletons/` is served and listed by delivery. `_schemas/` parses there too and
+    // lists as empty; the SDK is the stricter of the two, since nothing lives under it.
     for (const p of ['', 'docs/', 'docs/guides/', '_singletons/'])
       expect(() => assertPrefix(p)).not.toThrow()
   })

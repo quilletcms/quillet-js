@@ -22,7 +22,10 @@ export interface GetOptions {
 export interface ListOptions {
   locale?: string
   at?: string | Date
-  /** Levels below the prefix, 1 to 10. */
+  /**
+   * Levels below the prefix, 1 to 10. A walk reads it as where to stop rather than
+   * as how deep one listing reaches, and so does not follow a folder at the boundary.
+   */
   depth?: number
   /** Every tag an item must carry. */
   tags?: string[]
