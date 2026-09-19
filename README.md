@@ -55,9 +55,9 @@ for await (const { item, document } of q.walk('docs/')) {
 
 `get` returns the API's resolved document: `content`, `_meta` (which locale answered, what fell
 back, version, references and assets reached). `list` returns items without bodies. `walk` fetches
-every document under a prefix at any depth, four at a time; give it a `depth` to stop sooner.
-Errors are `NotFoundError`, `UnauthorizedError`,
-`RateLimitedError`, `NetworkError`, all `QuilletError` with `status`, `code` and `details`.
+every document under a prefix at any depth, four at a time; give it a `depth` to stop sooner. Errors
+are `NotFoundError`, `UnauthorizedError`, `RateLimitedError`, `NetworkError`, all `QuilletError`
+with `status`, `code` and `details`.
 
 ## Private files
 
