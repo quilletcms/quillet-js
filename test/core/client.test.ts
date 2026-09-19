@@ -129,6 +129,13 @@ describe('list and tree', () => {
     expect(calls[0].url).toBe('https://cms.test/d/v1/acme/main/list')
   })
 
+  it('lists the singletons folder, which delivery serves', async () => {
+    const { fetch, calls } = fakeFetch(() => jsonResponse({ ...listing, prefix: '_singletons/' }))
+    const q = createClient(testConfig({ fetch }))
+    await q.list('_singletons/')
+    expect(new URL(calls[0].url).searchParams.get('prefix')).toBe('_singletons/')
+  })
+
   it('nests folders and items into a tree ordered by order then path', async () => {
     const { fetch } = fakeFetch(() => jsonResponse(listing))
     const tree = await createClient(testConfig({ fetch })).tree('docs/')
@@ -198,6 +205,60 @@ describe('walk', () => {
     expect(calls[0].url).toContain('depth=10')
     for await (const entry of q.walk('docs/', { depth: 2 })) void entry
     expect(calls[1].url).toContain('depth=2')
+  })
+
+  it('lists a folder ten levels down in turn, which one listing cannot see past', async () => {
+    const deep = 'docs/a/b/c/d/e/f/g/h/i/j/'
+    const { fetch, calls } = fakeFetch((url) => {
+      if (!url.pathname.endsWith('/list')) {
+        return jsonResponse(docFor(decodeURIComponent(url.pathname.split('/content/')[1])))
+      }
+      // The CMS reports a folder at the depth limit and drops the items under it.
+      return jsonResponse(
+        url.searchParams.get('prefix') === deep
+          ? {
+              ...listing,
+              prefix: deep,
+              folders: [],
+              items: [{ ...listing.items[0], key: `${deep}k` }],
+            }
+          : {
+              ...listing,
+              folders: [{ title: null, description: null, order: null, path: deep }],
+              items: [],
+            },
+      )
+    })
+    const q = createClient(testConfig({ fetch }))
+    const listed = () =>
+      calls
+        .filter((c) => c.url.includes('/list'))
+        .map((c) => new URL(c.url).searchParams.get('prefix'))
+
+    const keys: string[] = []
+    for await (const { item } of q.walk('docs/')) keys.push(item.key)
+    expect(keys).toEqual([`${deep}k`])
+    expect(listed()).toEqual(['docs/', deep])
+  })
+
+  it('told a depth, lists once and yields what that listing held', async () => {
+    const deep = 'docs/a/b/c/d/e/f/g/h/i/j/'
+    const { fetch, calls } = fakeFetch((url) => {
+      if (!url.pathname.endsWith('/list')) {
+        return jsonResponse(docFor(decodeURIComponent(url.pathname.split('/content/')[1])))
+      }
+      // The same folder at the boundary, and one item of the listing's own.
+      return jsonResponse({
+        ...listing,
+        folders: [{ title: null, description: null, order: null, path: deep }],
+        items: [listing.items[0]],
+      })
+    })
+    const q = createClient(testConfig({ fetch }))
+    const keys: string[] = []
+    for await (const { item } of q.walk('docs/', { depth: 10 })) keys.push(item.key)
+    expect(keys).toEqual(['docs/intro'])
+    expect(calls.filter((c) => c.url.includes('/list'))).toHaveLength(1)
   })
 
   it('keeps at most `concurrency` documents pending, releasing each once yielded', async () => {
