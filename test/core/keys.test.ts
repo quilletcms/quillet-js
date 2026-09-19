@@ -32,11 +32,22 @@ describe('assertKey', () => {
 })
 
 describe('assertPrefix', () => {
-  it('accepts the empty prefix and slash-terminated folders', () => {
-    for (const p of ['', 'docs/', 'docs/guides/']) expect(() => assertPrefix(p)).not.toThrow()
+  it('accepts the empty prefix, slash-terminated folders, and the singletons folder', () => {
+    // `_singletons/` is served and listed by delivery. `_schemas/` parses there too and
+    // lists as empty; the SDK is the stricter of the two, since nothing lives under it.
+    for (const p of ['', 'docs/', 'docs/guides/', '_singletons/'])
+      expect(() => assertPrefix(p)).not.toThrow()
   })
   it('refuses a prefix without its trailing slash, or with bad segments', () => {
-    for (const p of ['docs', '/docs/', 'Docs/', 'docs//']) {
+    for (const p of [
+      'docs',
+      '/docs/',
+      'Docs/',
+      'docs//',
+      '_singletons',
+      '_singletons/x/',
+      '_schemas/',
+    ]) {
       expect(() => assertPrefix(p)).toThrow(expect.objectContaining({ code: 'invalid_prefix' }))
     }
   })

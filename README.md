@@ -55,8 +55,9 @@ for await (const { item, document } of q.walk('docs/')) {
 
 `get` returns the API's resolved document: `content`, `_meta` (which locale answered, what fell
 back, version, references and assets reached). `list` returns items without bodies. `walk` fetches
-every document under a prefix, four at a time. Errors are `NotFoundError`, `UnauthorizedError`,
-`RateLimitedError`, `NetworkError`, all `QuilletError` with `status`, `code` and `details`.
+every document under a prefix at any depth, four at a time; give it a `depth` to stop sooner. Errors
+are `NotFoundError`, `UnauthorizedError`, `RateLimitedError`, `NetworkError`, all `QuilletError`
+with `status`, `code` and `details`.
 
 ## Private files
 
@@ -76,7 +77,9 @@ export const { GET, HEAD } = assetRoute(q)
 The proxy streams bytes from Quillet with your delivery key, so the reader never sees Quillet's
 host or a token. The delivery key must hold the `assets:private` scope. `q.assets.signedUrl(asset)`
 gives you the API's own signed URL when you want it, and `q.assets.srcset(asset)` builds a
-`srcset` from the widths the image offers. Set `assets.mode` to `signed` to skip the proxy.
+`srcset` from the widths the image offers. Set `assets.mode` to `signed` to skip the proxy. The
+listener answers `405` to anything but `GET` and `HEAD` and `400` to a request it cannot read, and
+never throws into your server.
 
 Who may see a private file is your decision: check the reader's session in the route before
 calling the handler.

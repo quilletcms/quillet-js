@@ -22,7 +22,10 @@ export interface GetOptions {
 export interface ListOptions {
   locale?: string
   at?: string | Date
-  /** Levels below the prefix, 1 to 10. */
+  /**
+   * Levels below the prefix, 1 to 10. A walk reads it as where to stop rather than
+   * as how deep one listing reaches, and so does not follow a folder at the boundary.
+   */
   depth?: number
   /** Every tag an item must carry. */
   tags?: string[]
@@ -66,6 +69,9 @@ const iso = (at: string | Date | undefined): string | undefined =>
   at === undefined ? undefined : at instanceof Date ? at.toISOString() : at
 
 const parentOf = (path: string): string => path.replace(/[^/]+\/$/, '')
+/** How many folders below `prefix` a slash-terminated `path` sits. */
+const depthBelow = (path: string, prefix: string): number =>
+  path.slice(prefix.length).split('/').length - 1
 const folderOf = (key: string): string => key.slice(0, key.lastIndexOf('/') + 1)
 const byOrderThenPath = (a: FolderNode, b: FolderNode): number =>
   (a.order ?? Number.POSITIVE_INFINITY) - (b.order ?? Number.POSITIVE_INFINITY) ||
@@ -133,10 +139,35 @@ export function createClient(config: QuilletConfig, deps: ClientDependencies = {
     return read<Listing>(url, at === undefined)
   }
 
+  /**
+   * Every item under `prefix`. One listing reaches `WALK_DEPTH` folders down and no
+   * further — the CMS drops what lies below and reports the folder — so a folder
+   * sitting exactly that far down is listed in turn. A caller who named a depth gets
+   * that depth and no more, which is what `bounded` says.
+   */
+  async function itemsUnder(
+    prefix: string,
+    options: ListOptions & { depth: number },
+    bounded: boolean,
+  ): Promise<ListingItem[]> {
+    const listing = await list(prefix, options)
+    const items = [...listing.items]
+    if (bounded) return items
+    for (const folder of listing.folders) {
+      if (depthBelow(folder.path, prefix) === WALK_DEPTH) {
+        items.push(...(await itemsUnder(folder.path, options, false)))
+      }
+    }
+    return items
+  }
+
   async function* walk<T>(prefix = '', options: WalkOptions = {}): AsyncGenerator<WalkEntry<T>> {
-    const { refs, concurrency = 4, depth = WALK_DEPTH, vars, missing, ...listOptions } = options
-    const listing = await list(prefix, { ...listOptions, depth })
-    const items = listing.items
+    const { refs, concurrency = 4, depth, vars, missing, ...listOptions } = options
+    const items = await itemsUnder(
+      prefix,
+      { ...listOptions, depth: depth ?? WALK_DEPTH },
+      depth !== undefined,
+    )
     // Started in listing order, consumed in listing order: a queue bounded by
     // `concurrency`, so a document is released as soon as it has been yielded.
     const pending: Promise<Document<T>>[] = []
