@@ -73,6 +73,24 @@ describe('get', () => {
     expect(calls[1].headers.get('if-none-match')).toBeNull()
   })
 
+  it('never caches a preview read, in either direction, and sends the token', async () => {
+    const { fetch, calls } = fakeFetch(() => jsonResponse(document, { headers: { etag: 'W/"1"' } }))
+    const q = createClient(testConfig({ fetch, cache: { ttl: 60 } }))
+    await q.get('landing/hero', { preview: 'qp_abc.def' })
+    await q.get('landing/hero', { preview: 'qp_abc.def' })
+    expect(calls).toHaveLength(2)
+    expect(calls[0].url).toContain('preview=qp_abc.def')
+    expect(calls[1].headers.get('if-none-match')).toBeNull()
+  })
+
+  it('carries _meta.preview through untouched, once the wire type has it', async () => {
+    const previewDoc = { ...document, _meta: { ...document._meta, preview: true } }
+    const { fetch } = fakeFetch(() => jsonResponse(previewDoc))
+    const q = createClient(testConfig({ fetch }))
+    const doc = await q.get('landing/hero', { preview: 'qp_abc.def' })
+    expect(doc._meta.preview).toBe(true)
+  })
+
   it('does nothing with the store when it is disabled', async () => {
     const { fetch, calls } = fakeFetch(() => jsonResponse(document, { headers: { etag: 'W/"1"' } }))
     const q = createClient(testConfig({ fetch }), { cache: null })
@@ -121,6 +139,18 @@ describe('list and tree', () => {
       'https://cms.test/d/v1/acme/main/list?prefix=docs%2F&locale=en-US&depth=2&tags=a%2Cb',
     )
     expect(got.items).toHaveLength(3)
+  })
+
+  it('requests the list route with a preview token and never caches it', async () => {
+    const { fetch, calls } = fakeFetch(() => jsonResponse(listing))
+    const q = createClient(testConfig({ fetch, cache: { ttl: 60 } }))
+    await q.list('docs/', { preview: 'qp_abc.def' })
+    await q.list('docs/', { preview: 'qp_abc.def' })
+    expect(calls).toHaveLength(2)
+    expect(calls[0].url).toBe(
+      'https://cms.test/d/v1/acme/main/list?prefix=docs%2F&preview=qp_abc.def',
+    )
+    expect(calls[1].headers.get('if-none-match')).toBeNull()
   })
 
   it('lists the whole environment with no prefix parameter', async () => {
@@ -272,6 +302,21 @@ describe('walk', () => {
     }
     expect(keys).toEqual(['docs/intro', 'docs/guides/start', 'docs/reference/api'])
     expect(peak).toBeLessThanOrEqual(2)
+  })
+
+  it('threads a preview token to every listing and read it makes', async () => {
+    const { fetch, calls } = fakeFetch((url) =>
+      url.pathname.endsWith('/list') ? jsonResponse(listing) : jsonResponse(document),
+    )
+    const q = createClient(testConfig({ fetch, cache: { ttl: 60 } }))
+    for await (const entry of q.walk('docs/', { preview: 'qp_abc.def' })) void entry
+    const listCalls = calls.filter((c) => c.url.includes('/list'))
+    const contentCalls = calls.filter((c) => c.url.includes('/content/'))
+    expect(listCalls.length).toBeGreaterThan(0)
+    expect(contentCalls.length).toBeGreaterThan(0)
+    for (const call of [...listCalls, ...contentCalls]) {
+      expect(call.url).toContain('preview=qp_abc.def')
+    }
   })
 
   it('asks the listing for every level below the prefix unless told a depth', async () => {

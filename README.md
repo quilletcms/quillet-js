@@ -62,6 +62,30 @@ every node's `path` is free of a trailing slash — `tree('docs/')` answers `doc
 `''`. Errors are `NotFoundError`, `UnauthorizedError`, `RateLimitedError`, `NetworkError`, all
 `QuilletError` with `status`, `code` and `details`.
 
+## Preview drafts
+
+`get`, `list`, `tree` and `walk` all take a `preview` token, minted by the Quillet dashboard's
+**Preview on website** button for one document, locale and fifteen minutes (quillet-cms delivery
+spec §6). A site's own preview route receives the token as a query parameter, uses it to read the
+one document it names, and — once it has checked the request is genuinely the reader who was sent
+it — keeps it in a cookie for the length of the visit:
+
+```ts
+const draft = await q.get('docs/intro', { locale: 'en-US', preview: token })
+draft._meta.preview // true
+```
+
+A preview read is never cached — not in the SDK's own store, and not in the Next adapter's data
+cache, which fetches it `cache: 'no-store'` with no tags, exactly as a pinned `at=` read is. `list`
+and `walk` accept the same token and pass it to every request they make, so an unpublished document
+under a listed prefix appears in a walk's results, with `_meta.publishedAt: null` if it has never
+been published. Passing `at` and `preview` together is refused by the CMS with 422; the SDK does
+not check this itself, it just forwards what it is given.
+
+Minting and verifying a token is entirely the CMS's and your own preview route's concern — this
+package only carries the string on the wire. Hold it no longer than the preview needs, in an
+httpOnly cookie your route controls.
+
 ## Private files
 
 Every asset in a document arrives as an `Asset` with `url` (what to render) and `originUrl` (what
@@ -176,3 +200,7 @@ npm run api:sync -- ../quillet-cms/openapi.json   # refresh the wire types from 
   `Folder` and `Listing.prefix` are unchanged and stay slash-terminated.
 - `tree()` returns the whole subtree by default, following a folder at the listing's depth limit
   with a further listing, where it used to return one level unless given a `depth`.
+- `get`, `list`, `tree` and `walk` gain a `preview` token (quillet-cms delivery spec §6): the
+  request carries `preview=<token>`, the read is never cached in either direction, and the Next
+  adapter answers it `no-store` with no tags, exactly as a pinned `at=` read. `Document._meta`
+  gains `preview?: true`.

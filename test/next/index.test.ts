@@ -70,6 +70,14 @@ describe('withNextCache', () => {
       (forever.calls[0].init as { next?: { revalidate: number | false } }).next?.revalidate,
     ).toBe(false)
   })
+
+  it('fetches a preview read no-store, with no tags — the same branch as at=', async () => {
+    const { fetch, calls } = fakeFetch(() => jsonResponse(document))
+    const wrapped = withNextCache(fetch, 'acme', 'main')
+    await wrapped('https://cms.test/d/v1/acme/main/content/docs/intro?preview=qp_abc.def')
+    expect(calls[0].init.cache).toBe('no-store')
+    expect((calls[0].init as { next?: unknown }).next).toBeUndefined()
+  })
 })
 
 describe('withNextCache keeps everything but reads out of the data cache', () => {
