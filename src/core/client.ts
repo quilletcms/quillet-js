@@ -18,6 +18,8 @@ export interface GetOptions {
   locale?: string
   /** An instant to read as of. Never cached (spec §4.3). */
   at?: string | Date
+  /** A preview token (quillet-cms delivery §6). Never cached, in either direction. */
+  preview?: string
   /** How many levels of `{ $ref }` to inline, 0 to 5. */
   refs?: number
   /** Values for `{{ variables }}` in the body (spec §6.1). */
@@ -29,6 +31,8 @@ export interface GetOptions {
 export interface ListOptions {
   locale?: string
   at?: string | Date
+  /** A preview token; drafts are included in the listing (delivery §6). Never cached. */
+  preview?: string
   /**
    * Levels below the prefix, 1 to 10. A `walk` or a `tree` reads it as where to stop
    * rather than as how deep one listing reaches, and so does not follow a folder at
@@ -127,9 +131,10 @@ export function createClient(config: QuilletConfig, deps: ClientDependencies = {
     const url = deliveryUrl(config, `/content/${key}`, {
       locale: options.locale ?? config.locale,
       at,
+      preview: options.preview,
       refs: options.refs ?? config.refs,
     })
-    const doc = await read<Document<T>>(url, at === undefined)
+    const doc = await read<Document<T>>(url, at === undefined && options.preview === undefined)
     const converted: Document<T> = { ...doc, content: convertAssets(doc.content, config.assets) }
     return options.vars
       ? applyVars(converted, options.vars, { missing: options.missing })
@@ -144,10 +149,11 @@ export function createClient(config: QuilletConfig, deps: ClientDependencies = {
       prefix: prefix || undefined,
       locale: options.locale ?? config.locale,
       at,
+      preview: options.preview,
       depth: options.depth,
       tags: options.tags?.join(','),
     })
-    return read<Listing>(url, at === undefined)
+    return read<Listing>(url, at === undefined && options.preview === undefined)
   }
 
   /**
@@ -191,6 +197,7 @@ export function createClient(config: QuilletConfig, deps: ClientDependencies = {
       const promise = get<T>(item.key, {
         locale: listOptions.locale,
         at: listOptions.at,
+        preview: listOptions.preview,
         refs,
         vars,
         missing,

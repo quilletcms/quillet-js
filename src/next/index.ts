@@ -71,7 +71,7 @@ export function withNextCache(
     const href = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
     const url = new URL(href)
     const { next: caller, ...rest } = init
-    if (!isRead(url, routes) || url.searchParams.has('at')) {
+    if (!isRead(url, routes) || url.searchParams.has('at') || url.searchParams.has('preview')) {
       return fetchImpl(input, { ...rest, cache: 'no-store' })
     }
     // Typed as NextInit rather than passed as a literal: `next` is Next's own
