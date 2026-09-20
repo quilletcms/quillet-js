@@ -83,6 +83,14 @@ describe('get', () => {
     expect(calls[1].headers.get('if-none-match')).toBeNull()
   })
 
+  it('carries _meta.preview through untouched, once the wire type has it', async () => {
+    const previewDoc = { ...document, _meta: { ...document._meta, preview: true } }
+    const { fetch } = fakeFetch(() => jsonResponse(previewDoc))
+    const q = createClient(testConfig({ fetch }))
+    const doc = await q.get('landing/hero', { preview: 'qp_abc.def' })
+    expect(doc._meta.preview).toBe(true)
+  })
+
   it('does nothing with the store when it is disabled', async () => {
     const { fetch, calls } = fakeFetch(() => jsonResponse(document, { headers: { etag: 'W/"1"' } }))
     const q = createClient(testConfig({ fetch }), { cache: null })

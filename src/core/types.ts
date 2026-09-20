@@ -5,7 +5,15 @@ type Schemas = components['schemas']
 /** Wire types, under the names a user of this package reads. */
 export type InlinedAsset = Schemas['InlinedAsset']
 export type AssetVariants = Schemas['AssetVariants']
-export type ResolvedMeta = Schemas['ResolvedMeta']
+/**
+ * `preview` is typed here, by hand, ahead of the wire: the CMS's draft-preview
+ * delivery task (quillet-cms delivery spec §6) has not yet landed in the
+ * `openapi.json` this SDK syncs against, so `Schemas['ResolvedMeta']` does not
+ * carry it. Once that task lands and `npm run api:sync` is run again, the
+ * generated type will carry `preview?: true` itself and this intersection
+ * becomes redundant — safe to drop, not required to.
+ */
+export type ResolvedMeta = Schemas['ResolvedMeta'] & { preview?: true }
 export type ResolvedDocument = Schemas['ResolvedDocument']
 export type Listing = Schemas['DeliveryListing']
 export type ListingItem = Schemas['DeliveryItem']
@@ -22,8 +30,9 @@ export type DocumentType = ResolvedDocument['type']
 export type Asset = InlinedAsset & { originUrl: string | null }
 
 /** A delivered document whose body the caller knows the shape of. */
-export interface Document<T = unknown> extends Omit<ResolvedDocument, 'content'> {
+export interface Document<T = unknown> extends Omit<ResolvedDocument, 'content' | '_meta'> {
   content: T
+  _meta: ResolvedMeta
 }
 
 /** `tree()`'s answer: a listing nested by folder path. */
