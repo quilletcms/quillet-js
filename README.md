@@ -54,10 +54,13 @@ for await (const { item, document } of q.walk('docs/')) {
 ```
 
 `get` returns the API's resolved document: `content`, `_meta` (which locale answered, what fell
-back, version, references and assets reached). `list` returns items without bodies. `walk` fetches
-every document under a prefix at any depth, four at a time; give it a `depth` to stop sooner. Errors
-are `NotFoundError`, `UnauthorizedError`, `RateLimitedError`, `NetworkError`, all `QuilletError`
-with `status`, `code` and `details`.
+back, version, references and assets reached). `list` returns items without bodies, one level below
+the prefix unless you give it a `depth`. `walk` fetches every document under a prefix at any depth,
+four at a time; give it a `depth` to stop sooner. `tree` nests a prefix's folders and items into a
+`FolderNode`; like `walk` it covers the whole subtree at any depth unless you give it a `depth`, and
+every node's `path` is free of a trailing slash — `tree('docs/')` answers `docs`, `tree('')` answers
+`''`. Errors are `NotFoundError`, `UnauthorizedError`, `RateLimitedError`, `NetworkError`, all
+`QuilletError` with `status`, `code` and `details`.
 
 ## Private files
 
@@ -73,6 +76,14 @@ export const { GET, HEAD } = assetRoute(q)
 
 // Node: http.createServer(nodeAssetListener(q))
 ```
+
+`assetRoute` hands back a handler of the shape `(request: Request) => Promise<Response>`, and it
+reads the asset id from the request URL rather than from `params` — so it drops into
+`app/<path>/[id]/route.ts` without your route file touching its second argument.
+
+Only private files are routed through `/media/<id>`: a public file's `url` stays the CMS's own
+delivery URL. Set `assets.proxyPublic: true` to serve public files through your host as well, so
+every image is same-origin and no CMS host appears in your HTML.
 
 The proxy streams bytes from Quillet with your delivery key, so the reader never sees Quillet's
 host or a token. The delivery key must hold the `assets:private` scope. `q.assets.signedUrl(asset)`
@@ -135,6 +146,18 @@ Next's data cache is the cache; the SDK's own is off. Next caches nothing unless
 read is stored for `revalidate` seconds — 60 by default, `quilletNext({}, { revalidate: false })`
 to keep it until a tag is revalidated.
 
+When `generateMetadata` and the page itself read the same document, Next deduplicates the CMS
+fetch, but anything you do with the answer — `renderMarkdown` above all — runs twice. Wrap the
+loader in React's `cache()` to do that work once per request:
+
+```ts
+import { cache } from 'react'
+export const loadPage = cache(async (key: string) => {
+  const doc = await q.get(key)
+  return { doc, html: await renderMarkdown(doc.content) }
+})
+```
+
 ## Development
 
 ```bash
@@ -143,3 +166,13 @@ npm test            # unit; set QUILLET_SMOKE_URL/_PROJECT/_ENV/_KEY_ID/_KEY_SEC
 npm run lint && npm run typecheck && npm run build
 npm run api:sync -- ../quillet-cms/openapi.json   # refresh the wire types from the CMS
 ```
+
+## Changelog
+
+### Unreleased
+
+- **Breaking:** `FolderNode.path` no longer ends in a slash. `tree('docs/')` answers `docs` where
+  it used to answer `docs/`, and the root of a whole environment is `''`. The wire types `Listing`,
+  `Folder` and `Listing.prefix` are unchanged and stay slash-terminated.
+- `tree()` returns the whole subtree by default, following a folder at the listing's depth limit
+  with a further listing, where it used to return one level unless given a `depth`.
