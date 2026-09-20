@@ -28,6 +28,11 @@ export interface Document<T = unknown> extends Omit<ResolvedDocument, 'content'>
 
 /** `tree()`'s answer: a listing nested by folder path. */
 export interface FolderNode {
+  /**
+   * The folder's path with no trailing slash — `docs/guides`, and `''` for the
+   * root of a whole environment — where the wire format's `Folder.path` and
+   * `Listing.prefix` are slash-terminated.
+   */
   path: string
   title: string | null
   description: string | null

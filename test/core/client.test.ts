@@ -139,12 +139,92 @@ describe('list and tree', () => {
   it('nests folders and items into a tree ordered by order then path', async () => {
     const { fetch } = fakeFetch(() => jsonResponse(listing))
     const tree = await createClient(testConfig({ fetch })).tree('docs/')
-    expect(tree.path).toBe('docs/')
+    expect(tree.path).toBe('docs')
     expect(tree.title).toBe('Docs')
     expect(tree.items.map((i) => i.key)).toEqual(['docs/intro'])
-    expect(tree.children.map((c) => c.path)).toEqual(['docs/reference/', 'docs/guides/'])
+    expect(tree.children.map((c) => c.path)).toEqual(['docs/reference', 'docs/guides'])
     expect(tree.children[0].items[0].key).toBe('docs/reference/api')
     expect(tree.children[1].description).toBeNull()
+  })
+
+  it('asks for every level below the prefix unless told a depth', async () => {
+    const { fetch, calls } = fakeFetch(() => jsonResponse(listing))
+    const q = createClient(testConfig({ fetch }))
+    await q.tree('docs/')
+    expect(calls[0].url).toContain('depth=10')
+    await q.tree('docs/', { depth: 2 })
+    expect(calls[1].url).toContain('depth=2')
+  })
+
+  it('lists a folder ten levels down in turn, which one listing cannot see past', async () => {
+    const deep = 'docs/a/b/c/d/e/f/g/h/i/j/'
+    const { fetch, calls } = fakeFetch((url) =>
+      jsonResponse(
+        url.searchParams.get('prefix') === deep
+          ? {
+              ...listing,
+              prefix: deep,
+              folder: { title: 'J', description: null, order: null },
+              folders: [],
+              items: [{ ...listing.items[0], key: `${deep}k` }],
+            }
+          : {
+              ...listing,
+              folders: [{ title: null, description: null, order: null, path: deep }],
+              items: [],
+            },
+      ),
+    )
+    const q = createClient(testConfig({ fetch }))
+    const tree = await q.tree('docs/')
+    const at = (path: string): FolderNode | undefined => {
+      const find = (node: FolderNode): FolderNode | undefined =>
+        node.path === path ? node : node.children.map(find).find(Boolean)
+      return find(tree)
+    }
+    expect(calls.map((c) => new URL(c.url).searchParams.get('prefix'))).toEqual(['docs/', deep])
+    expect(at('docs/a/b/c/d/e/f/g/h/i/j')?.items.map((i) => i.key)).toEqual([`${deep}k`])
+    expect(at('docs/a/b/c/d/e/f/g/h/i/j')?.title).toBe('J')
+    expect(at('docs/a')?.children.map((c) => c.path)).toEqual(['docs/a/b'])
+  })
+
+  it('told a depth, lists once and nests what that listing held', async () => {
+    const deep = 'docs/a/b/c/d/e/f/g/h/i/j/'
+    const { fetch, calls } = fakeFetch(() =>
+      jsonResponse({
+        ...listing,
+        folders: [{ title: null, description: null, order: null, path: deep }],
+        items: [listing.items[0]],
+      }),
+    )
+    const tree = await createClient(testConfig({ fetch })).tree('docs/', { depth: 10 })
+    expect(calls).toHaveLength(1)
+    expect(tree.items.map((i) => i.key)).toEqual(['docs/intro'])
+  })
+
+  it('gives every node a path without a trailing slash, the root included', async () => {
+    const { fetch } = fakeFetch(() => jsonResponse(listing))
+    const q = createClient(testConfig({ fetch }))
+    const tree = await q.tree('docs/')
+    const paths = (node: FolderNode): string[] => [node.path, ...node.children.flatMap(paths)]
+    for (const path of paths(tree)) expect(path.endsWith('/')).toBe(false)
+    expect(paths(tree)).toEqual(['docs', 'docs/reference', 'docs/guides'])
+  })
+
+  it('answers the whole environment with an empty root path', async () => {
+    const whole = {
+      ...listing,
+      prefix: '',
+      folder: null,
+      folders: [{ title: 'Docs', description: null, order: 1, path: 'docs/' }],
+      items: [{ ...listing.items[0], key: 'intro' }],
+    }
+    const { fetch } = fakeFetch(() => jsonResponse(whole))
+    const tree = await createClient(testConfig({ fetch })).tree('')
+    expect(tree.path).toBe('')
+    expect(tree.title).toBeNull()
+    expect(tree.items.map((i) => i.key)).toEqual(['intro'])
+    expect(tree.children.map((c) => c.path)).toEqual(['docs'])
   })
 
   it('never makes a node its own child when a folder sits outside the prefix', async () => {
@@ -168,7 +248,7 @@ describe('list and tree', () => {
     }
     walkTree(tree)
     // The stray folder has no place under `docs/`, so it is simply dropped.
-    expect([...seen].map((n) => n.path)).toEqual(['docs/', 'docs/reference/', 'docs/guides/'])
+    expect([...seen].map((n) => n.path)).toEqual(['docs', 'docs/reference', 'docs/guides'])
   })
 })
 
@@ -344,7 +424,8 @@ describe('the store hands out copies', () => {
     const tree = await q.tree('docs/')
     tree.items[0].title = 'mutated'
     tree.items.length = 0
-    const after = await q.list('docs/')
+    // The same listing the tree was built from: a tree asks for `WALK_DEPTH`.
+    const after = await q.list('docs/', { depth: 10 })
     expect(calls).toHaveLength(1)
     expect(after.items).toHaveLength(3)
     expect(after.items[0].title).toBe('Intro')

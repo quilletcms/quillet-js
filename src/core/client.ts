@@ -5,7 +5,14 @@ import { applyVars, type Missing, type Vars } from './interpolate.js'
 import { assertKey, assertPrefix } from './keys.js'
 import { basicAuth } from './auth.js'
 import { deliveryUrl, requestWithRetry } from './transport.js'
-import type { Document, FolderNode, Listing, ListingItem, QuilletConfig } from './types.js'
+import type {
+  Document,
+  FolderMeta,
+  FolderNode,
+  Listing,
+  ListingItem,
+  QuilletConfig,
+} from './types.js'
 
 export interface GetOptions {
   locale?: string
@@ -23,8 +30,9 @@ export interface ListOptions {
   locale?: string
   at?: string | Date
   /**
-   * Levels below the prefix, 1 to 10. A walk reads it as where to stop rather than
-   * as how deep one listing reaches, and so does not follow a folder at the boundary.
+   * Levels below the prefix, 1 to 10. A `walk` or a `tree` reads it as where to stop
+   * rather than as how deep one listing reaches, and so does not follow a folder at
+   * the boundary; `list` passes it straight through and defaults to the API's one level.
    */
   depth?: number
   /** Every tag an item must carry. */
@@ -73,6 +81,8 @@ const parentOf = (path: string): string => path.replace(/[^/]+\/$/, '')
 const depthBelow = (path: string, prefix: string): number =>
   path.slice(prefix.length).split('/').length - 1
 const folderOf = (key: string): string => key.slice(0, key.lastIndexOf('/') + 1)
+/** The wire format's folder paths are slash-terminated; a `FolderNode`'s path is not. */
+const withoutSlash = (path: string): string => (path.endsWith('/') ? path.slice(0, -1) : path)
 const byOrderThenPath = (a: FolderNode, b: FolderNode): number =>
   (a.order ?? Number.POSITIVE_INFINITY) - (b.order ?? Number.POSITIVE_INFINITY) ||
   a.path.localeCompare(b.path)
@@ -126,6 +136,7 @@ export function createClient(config: QuilletConfig, deps: ClientDependencies = {
       : converted
   }
 
+  /** One level below `prefix`, which is the API's own default, unless a `depth` says otherwise. */
   async function list(prefix = '', options: ListOptions = {}): Promise<Listing> {
     assertPrefix(prefix)
     const at = iso(options.at)
@@ -140,34 +151,36 @@ export function createClient(config: QuilletConfig, deps: ClientDependencies = {
   }
 
   /**
-   * Every item under `prefix`. One listing reaches `WALK_DEPTH` folders down and no
-   * further — the CMS drops what lies below and reports the folder — so a folder
-   * sitting exactly that far down is listed in turn. A caller who named a depth gets
-   * that depth and no more, which is what `bounded` says.
+   * Every listing under `prefix`, the one asked for first. One listing reaches
+   * `WALK_DEPTH` folders down and no further — the CMS drops what lies below and
+   * reports the folder — so a folder sitting exactly that far down is listed in
+   * turn. A caller who named a depth gets that depth and no more, which is what
+   * `bounded` says. Both `walk` and `tree` are built on this.
    */
-  async function itemsUnder(
+  async function listingsUnder(
     prefix: string,
     options: ListOptions & { depth: number },
     bounded: boolean,
-  ): Promise<ListingItem[]> {
+  ): Promise<Listing[]> {
     const listing = await list(prefix, options)
-    const items = [...listing.items]
-    if (bounded) return items
+    const listings = [listing]
+    if (bounded) return listings
     for (const folder of listing.folders) {
       if (depthBelow(folder.path, prefix) === WALK_DEPTH) {
-        items.push(...(await itemsUnder(folder.path, options, false)))
+        listings.push(...(await listingsUnder(folder.path, options, false)))
       }
     }
-    return items
+    return listings
   }
 
   async function* walk<T>(prefix = '', options: WalkOptions = {}): AsyncGenerator<WalkEntry<T>> {
     const { refs, concurrency = 4, depth, vars, missing, ...listOptions } = options
-    const items = await itemsUnder(
+    const listings = await listingsUnder(
       prefix,
       { ...listOptions, depth: depth ?? WALK_DEPTH },
       depth !== undefined,
     )
+    const items: ListingItem[] = listings.flatMap((listing) => listing.items)
     // Started in listing order, consumed in listing order: a queue bounded by
     // `concurrency`, so a document is released as soon as it has been yielded.
     const pending: Promise<Document<T>>[] = []
@@ -195,22 +208,36 @@ export function createClient(config: QuilletConfig, deps: ClientDependencies = {
     }
   }
 
+  /**
+   * The whole subtree under `prefix`, nested by folder path (spec §7.2). Like a
+   * walk, it reaches every level below the prefix unless the caller names a depth,
+   * following a folder that sits exactly `WALK_DEPTH` down with a further listing.
+   *
+   * A node's `path` carries no trailing slash — `tree('docs/')` answers `docs` and
+   * the whole environment answers `''` — although the wire format's folder paths,
+   * which the map below is keyed by, do.
+   */
   async function tree(prefix = '', options: ListOptions = {}): Promise<FolderNode> {
-    const listing = await list(prefix, options)
+    const listings = await listingsUnder(
+      prefix,
+      { ...options, depth: options.depth ?? WALK_DEPTH },
+      options.depth !== undefined,
+    )
+    const [first] = listings
     const root: FolderNode = {
-      path: listing.prefix,
-      title: listing.folder?.title ?? null,
-      description: listing.folder?.description ?? null,
-      order: listing.folder?.order ?? null,
+      path: withoutSlash(first.prefix),
+      title: first.folder?.title ?? null,
+      description: first.folder?.description ?? null,
+      order: first.folder?.order ?? null,
       items: [],
       children: [],
     }
-    const nodes = new Map<string, FolderNode>([[root.path, root]])
+    const nodes = new Map<string, FolderNode>([[first.prefix, root]])
     const nodeFor = (path: string): FolderNode => {
       const existing = nodes.get(path)
       if (existing) return existing
       const node: FolderNode = {
-        path,
+        path: withoutSlash(path),
         title: null,
         description: null,
         order: null,
@@ -224,14 +251,21 @@ export function createClient(config: QuilletConfig, deps: ClientDependencies = {
       if (parent !== path) nodeFor(parent).children.push(node)
       return node
     }
-    for (const folder of listing.folders) {
-      Object.assign(nodeFor(folder.path), {
-        title: folder.title,
-        description: folder.description,
-        order: folder.order,
+    const describe = (node: FolderNode, meta: FolderMeta) => {
+      Object.assign(node, {
+        title: meta.title,
+        description: meta.description,
+        order: meta.order,
       })
     }
-    for (const item of listing.items) nodeFor(folderOf(item.key)).items.push(item)
+    for (const listing of listings) {
+      // A listing answered for a folder at the depth boundary carries that
+      // folder's own `_index`, so the node keeps its title rather than the
+      // empty one a bare path would leave.
+      if (listing.folder) describe(nodeFor(listing.prefix), listing.folder)
+      for (const folder of listing.folders) describe(nodeFor(folder.path), folder)
+      for (const item of listing.items) nodeFor(folderOf(item.key)).items.push(item)
+    }
     const sort = (node: FolderNode) => {
       node.children.sort(byOrderThenPath)
       node.children.forEach(sort)
