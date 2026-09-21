@@ -35,8 +35,19 @@ describe('entry points', () => {
   })
   it('the client answers every documented method, search among them', () => {
     const q = core.createClient(testConfig())
-    for (const name of ['get', 'list', 'search', 'walk', 'tree', 'invalidate', 'assets'])
+    for (const name of [
+      'get',
+      'list',
+      'search',
+      'walk',
+      'tree',
+      'invalidate',
+      'renderMarkdown',
+      'assets',
+    ])
       expect(q, name).toHaveProperty(name)
+    for (const name of ['url', 'signedUrl', 'srcset', 'resolveMarkdownUrl'])
+      expect(q.assets, name).toHaveProperty(name)
   })
   it('node exports quillet and the loaders', () => {
     for (const name of [
