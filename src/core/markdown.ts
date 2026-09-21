@@ -5,6 +5,7 @@ import remarkGfm from 'remark-gfm'
 import remarkParse from 'remark-parse'
 import remarkRehype from 'remark-rehype'
 import { unified } from 'unified'
+import type { MarkdownAssetRef, ResolveAssetUrl } from './types.js'
 
 export interface MarkdownOptions {
   /** Keep raw HTML from the source. Off by default, so a variable's value cannot become markup. */
@@ -21,6 +22,24 @@ export interface MarkdownOptions {
    * clothes.
    */
   headingIds?: boolean
+  /**
+   * What an origin-less asset reference in the body becomes.
+   *
+   * A Markdown body writes an image as `/d/v1/<slug>/assets/<id>` — a path with
+   * no origin, because the CMS does not know which host will render it. A site
+   * either proxies those bytes itself or points at the CMS, and only the site
+   * knows which; this is where it says so. `client.assets.resolveMarkdownUrl`
+   * is the answer built from a client's own assets configuration, and
+   * `client.renderMarkdown` fills it in for you.
+   *
+   * Left out, every URL in the document is rendered exactly as written.
+   *
+   * No signing happens here and none is needed: the CMS refuses a *private*
+   * asset in a Markdown body at save, so every reference that reaches this pass
+   * is to a public file — which is also why the resolver is handed an id and a
+   * path rather than an `Asset` with a signed URL on it.
+   */
+  resolveAssetUrl?: ResolveAssetUrl
 }
 
 /**
@@ -71,6 +90,7 @@ export function headingSlugs(texts: string[]): string[] {
 interface MdastNode {
   type: string
   depth?: number
+  url?: string
   children?: MdastNode[]
 }
 
@@ -175,6 +195,54 @@ function headingIdPlugin() {
 }
 
 /**
+ * A delivery asset path, and nothing else: `/d/v1/<slug>/assets/<id>`, with the
+ * id grammar the CMS mints (`ASSET_ID_PATTERN`, 26 lower-case base32
+ * characters) and an optional query such as `?w=640`.
+ *
+ * Anchored at both ends, so an absolute `https://…` URL, a site's own
+ * `/images/hero.png` and anything else a writer typed are all left alone — the
+ * only thing rewritten is the one shape the CMS writes.
+ */
+const ASSET_REF = /^(\/d\/v1\/[^/]+\/assets\/([a-z2-7]{26}))(\?[^\s)]*)?$/
+
+/** The node types that carry a URL a reader follows. */
+const LINKING = new Set(['image', 'link', 'definition'])
+
+/**
+ * A remark plugin that hands every origin-less asset reference to the resolver.
+ *
+ * It runs at the **Markdown** stage, beside `headingSlugPlugin` and well ahead
+ * of the sanitizer, which is what makes both useful answers survive: an
+ * `https://` URL at the CMS passes the default schema's protocol check, and a
+ * site-relative `/media/<id>` passes it too, because `hast-util-sanitize` reads
+ * a URL with no colon before its first `/`, `?` or `#` as safe by construction.
+ * Rewriting after the sanitizer would mean writing a URL the schema never saw.
+ *
+ * `definition` is in the list beside `image` and `link` because a reference
+ * style `![alt][hero]` keeps its URL there and nowhere else; rewriting the
+ * definition rewrites every reference to it.
+ *
+ * A query is not the resolver's business — it is the CMS's rendition contract
+ * (`?w=`, `?f=`) and travels wherever the path goes — so it is split off, the
+ * resolver sees the bare path, and it is put back on the answer.
+ */
+function assetUrlPlugin(resolve: ResolveAssetUrl) {
+  return (tree: MdastNode): void => {
+    const visit = (node: MdastNode): void => {
+      if (LINKING.has(node.type) && typeof node.url === 'string') {
+        const match = ASSET_REF.exec(node.url)
+        if (match) {
+          const ref: MarkdownAssetRef = { id: match[2], path: match[1] }
+          node.url = `${resolve(ref)}${match[3] ?? ''}`
+        }
+      }
+      node.children?.forEach(visit)
+    }
+    visit(tree)
+  }
+}
+
+/**
  * Markdown to HTML through the pipeline the dashboard previews with (spec §6.2):
  * remark with GFM, then rehype with GitHub's sanitize schema unless `allowHtml`.
  */
@@ -183,7 +251,9 @@ export async function renderMarkdown(
   options: MarkdownOptions = {},
 ): Promise<string> {
   const parsed = unified().use(remarkParse).use(remarkGfm)
-  const base = options.headingIds ? parsed.use(headingSlugPlugin) : parsed
+  const slugged = options.headingIds ? parsed.use(headingSlugPlugin) : parsed
+  const resolve = options.resolveAssetUrl
+  const base = resolve ? slugged.use(assetUrlPlugin, resolve) : slugged
   const html = options.allowHtml
     ? base.use(remarkRehype, { allowDangerousHtml: true })
     : base.use(remarkRehype).use(rehypeSanitize, defaultSchema)

@@ -1,9 +1,10 @@
-import { assetUrl, convertAssets, signedUrl, srcset } from './assets.js'
+import { assetUrl, convertAssets, proxyPath, signedUrl, srcset } from './assets.js'
 import { ResponseCache } from './cache.js'
 import { errorFromResponse } from './errors.js'
 import { applyVars, type Missing, type Vars } from './interpolate.js'
 import { assertKey, assertPrefix } from './keys.js'
 import { basicAuth } from './auth.js'
+import { type MarkdownOptions, renderMarkdown } from './markdown.js'
 import { deliveryUrl, requestWithRetry } from './transport.js'
 import type {
   Document,
@@ -11,7 +12,9 @@ import type {
   FolderNode,
   Listing,
   ListingItem,
+  MarkdownAssetRef,
   QuilletConfig,
+  ResolveAssetUrl,
   SearchOptions,
   SearchResult,
 } from './types.js'
@@ -72,7 +75,14 @@ export interface QuilletClient {
   walk<T = unknown>(prefix?: string, options?: WalkOptions): AsyncIterable<WalkEntry<T>>
   tree(prefix?: string, options?: ListOptions): Promise<FolderNode>
   invalidate(key?: string): void
-  readonly assets: { url: typeof assetUrl; signedUrl: typeof signedUrl; srcset: typeof srcset }
+  /** `renderMarkdown` with `resolveAssetUrl` already filled in; an option given here wins. */
+  renderMarkdown(markdown: string, options?: MarkdownOptions): Promise<string>
+  readonly assets: {
+    url: typeof assetUrl
+    signedUrl: typeof signedUrl
+    srcset: typeof srcset
+    resolveMarkdownUrl: ResolveAssetUrl
+  }
 }
 
 export interface ClientDependencies {
@@ -307,6 +317,27 @@ export function createClient(config: QuilletConfig, deps: ClientDependencies = {
     return root
   }
 
+  /**
+   * Where a Markdown body's `/d/v1/<slug>/assets/<id>` is served from, decided
+   * by the same `assets` configuration that decides an inlined asset's `url`.
+   *
+   * `proxyPublic` is what picks: a site that proxies public files wants every
+   * image same-origin, so the reference becomes this site's own
+   * `<assets.path>/<id>` and the CMS host never appears in its HTML. Otherwise
+   * it becomes the path as written against the CMS this client reads from,
+   * which is the origin-less reference's missing half.
+   *
+   * Nothing is signed and nothing needs to be: a private asset is refused in a
+   * Markdown body at save, so every reference here is to a public file.
+   * `assets.mode: 'signed'` therefore reads the same as a proxy that does not
+   * proxy public files — the CMS's own URL.
+   */
+  function resolveMarkdownUrl(ref: MarkdownAssetRef): string {
+    const { assets } = config
+    if (assets.mode === 'proxy' && assets.proxyPublic) return proxyPath(assets, ref.id)
+    return `${config.apiUrl.replace(/\/+$/, '')}${ref.path}`
+  }
+
   function invalidate(key?: string): void {
     if (!cache) return
     if (key === undefined) {
@@ -331,6 +362,8 @@ export function createClient(config: QuilletConfig, deps: ClientDependencies = {
     walk,
     tree,
     invalidate,
-    assets: { url: assetUrl, signedUrl, srcset },
+    renderMarkdown: (markdown, options) =>
+      renderMarkdown(markdown, { resolveAssetUrl: resolveMarkdownUrl, ...options }),
+    assets: { url: assetUrl, signedUrl, srcset, resolveMarkdownUrl },
   }
 }

@@ -4,7 +4,7 @@ import { createClient } from '../../src/core/client.js'
 import { NotFoundError, RateLimitedError, UnauthorizedError } from '../../src/core/errors.js'
 import { fakeFetch, jsonResponse, sequence } from '../helpers/fake-fetch.js'
 import { testConfig } from '../helpers/config.js'
-import type { FolderNode } from '../../src/core/types.js'
+import { DEFAULTS, type FolderNode } from '../../src/core/types.js'
 import document from '../fixtures/document.json' with { type: 'json' }
 import listing from '../fixtures/listing.json' with { type: 'json' }
 
@@ -499,6 +499,49 @@ describe('config on the client', () => {
     expect(JSON.stringify(q.config)).not.toContain('s3cret')
     expect(Object.keys(q.config)).not.toContain('key')
     expect(JSON.stringify(q.config)).toContain('https://cms.test')
+  })
+})
+
+describe('renderMarkdown and assets.resolveMarkdownUrl', () => {
+  const id = 'a2b3c4d5e6f7g2h3i4j5k6l7m2'
+  const path = `/d/v1/acme-main/assets/${id}`
+
+  it('answers the site’s own proxy path when public files are proxied', () => {
+    const q = createClient(testConfig({ assets: { ...DEFAULTS.assets, proxyPublic: true } }))
+    expect(q.assets.resolveMarkdownUrl({ id, path })).toBe(`/media/${id}`)
+  })
+
+  it('answers the CMS this client reads from otherwise, trailing slash and all', () => {
+    const q = createClient(testConfig())
+    expect(q.assets.resolveMarkdownUrl({ id, path })).toBe(`https://cms.test${path}`)
+    const trailing = createClient(testConfig({ apiUrl: 'https://cms.test/' }))
+    expect(trailing.assets.resolveMarkdownUrl({ id, path })).toBe(`https://cms.test${path}`)
+  })
+
+  it('answers the CMS in signed mode, where there is no proxy to send a public file through', () => {
+    const q = createClient(
+      testConfig({ assets: { ...DEFAULTS.assets, mode: 'signed', proxyPublic: true } }),
+    )
+    expect(q.assets.resolveMarkdownUrl({ id, path })).toBe(`https://cms.test${path}`)
+  })
+
+  it('renders a body with that resolver already filled in', async () => {
+    const q = createClient(testConfig({ assets: { ...DEFAULTS.assets, proxyPublic: true } }))
+    expect(await q.renderMarkdown(`![Hero](${path})`)).toContain(`src="/media/${id}"`)
+    const origin = createClient(testConfig())
+    expect(await origin.renderMarkdown(`![Hero](${path})`)).toContain(
+      `src="https://cms.test${path}"`,
+    )
+  })
+
+  it('takes the caller’s options, which override the resolver it filled in', async () => {
+    const q = createClient(testConfig())
+    const html = await q.renderMarkdown(`## Heading\n\n![Hero](${path})`, {
+      headingIds: true,
+      resolveAssetUrl: ({ id }) => `/cdn/${id}`,
+    })
+    expect(html).toContain('<h2 id="heading">')
+    expect(html).toContain(`src="/cdn/${id}"`)
   })
 })
 

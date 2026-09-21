@@ -36,6 +36,89 @@ describe('renderMarkdown', () => {
   })
 })
 
+describe('renderMarkdown resolveAssetUrl', () => {
+  const id = 'a2b3c4d5e6f7g2h3i4j5k6l7m2'
+  const ref = `/d/v1/acme-main/assets/${id}`
+  const resolve = ({ id }: { id: string }) => `/media/${id}`
+
+  it('rewrites an image', async () => {
+    const html = await renderMarkdown(`![Hero](${ref})`, { resolveAssetUrl: resolve })
+    expect(html).toContain(`<img src="/media/${id}" alt="Hero">`)
+  })
+
+  it('rewrites a link', async () => {
+    const html = await renderMarkdown(`[The brochure](${ref})`, { resolveAssetUrl: resolve })
+    expect(html).toContain(`<a href="/media/${id}">The brochure</a>`)
+  })
+
+  it('rewrites a definition, so every reference to it moves with it', async () => {
+    const html = await renderMarkdown(`![Hero][hero] and [again][hero]\n\n[hero]: ${ref}\n`, {
+      resolveAssetUrl: resolve,
+    })
+    expect(html).toContain(`<img src="/media/${id}" alt="Hero">`)
+    expect(html).toContain(`<a href="/media/${id}">again</a>`)
+  })
+
+  it('keeps the query, which is the CMS’s rendition contract and not the resolver’s business', async () => {
+    const html = await renderMarkdown(`![Hero](${ref}?w=640&f=webp)`, {
+      resolveAssetUrl: resolve,
+    })
+    expect(html).toContain(`src="/media/${id}?w=640&#x26;f=webp"`)
+  })
+
+  it('hands the resolver the id and the path without the query', async () => {
+    const seen: { id: string; path: string }[] = []
+    await renderMarkdown(`![Hero](${ref}?w=640)`, {
+      resolveAssetUrl: (r) => {
+        seen.push(r)
+        return `/media/${r.id}`
+      },
+    })
+    expect(seen).toEqual([{ id, path: ref }])
+  })
+
+  it('leaves an absolute URL and any other path alone', async () => {
+    const md = [
+      `[Quillet](https://quillet.dev${ref})`,
+      '![Local](/images/hero.png)',
+      `![No id](/d/v1/acme-main/assets/not-an-id)`,
+      `![Too deep](/d/v1/acme/main/assets/${id})`,
+      `![Content](/d/v1/acme-main/content/${id})`,
+    ].join('\n\n')
+    const html = await renderMarkdown(md, { resolveAssetUrl: resolve })
+    expect(html).not.toContain('/media/')
+    expect(html).toContain(`href="https://quillet.dev${ref}"`)
+    expect(html).toContain('src="/images/hero.png"')
+  })
+
+  it('survives the sanitizer whether the answer is a CMS URL or a site path', async () => {
+    const absolute = await renderMarkdown(`![Hero](${ref})`, {
+      resolveAssetUrl: (r) => `https://cms.test${r.path}`,
+    })
+    expect(absolute).toContain(`src="https://cms.test${ref}"`)
+    const relative = await renderMarkdown(`![Hero](${ref})`, { resolveAssetUrl: resolve })
+    expect(relative).toContain(`src="/media/${id}"`)
+  })
+
+  it('renders exactly as before when no resolver is given', async () => {
+    const md = `![Hero](${ref}?w=640)\n\n## Heading\n\n[Quillet](https://quillet.dev)\n`
+    expect(await renderMarkdown(md)).toBe(
+      '<p><img src="/d/v1/acme-main/assets/a2b3c4d5e6f7g2h3i4j5k6l7m2?w=640" alt="Hero"></p>\n' +
+        '<h2>Heading</h2>\n' +
+        '<p><a href="https://quillet.dev">Quillet</a></p>',
+    )
+  })
+
+  it('leaves the heading ids alone, which are still the CMS’s', async () => {
+    const html = await renderMarkdown(`## Logo ![alt](${ref}) here\n\nBody.`, {
+      headingIds: true,
+      resolveAssetUrl: resolve,
+    })
+    expect(html).toContain('<h2 id="logo-here">')
+    expect(html).toContain(`src="/media/${id}"`)
+  })
+})
+
 /**
  * The same file `quillet-cms/apps/api/test/fixtures/heading-slugs.json` holds,
  * byte for byte.
