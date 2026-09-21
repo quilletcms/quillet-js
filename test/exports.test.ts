@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import * as core from '../src/core/index.js'
 import * as node from '../src/node/index.js'
 import * as next from '../src/next/index.js'
+import { testConfig } from './helpers/config.js'
 
 describe('entry points', () => {
   it('core exports the documented names', () => {
@@ -11,6 +12,8 @@ describe('entry points', () => {
       'interpolate',
       'applyVars',
       'renderMarkdown',
+      'headingSlug',
+      'headingSlugs',
       'isAsset',
       'isRef',
       'walk',
@@ -29,6 +32,11 @@ describe('entry points', () => {
       'MissingVariableError',
     ])
       expect(core, name).toHaveProperty(name)
+  })
+  it('the client answers every documented method, search among them', () => {
+    const q = core.createClient(testConfig())
+    for (const name of ['get', 'list', 'search', 'walk', 'tree', 'invalidate', 'assets'])
+      expect(q, name).toHaveProperty(name)
   })
   it('node exports quillet and the loaders', () => {
     for (const name of [

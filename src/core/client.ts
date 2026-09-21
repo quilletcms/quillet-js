@@ -12,6 +12,8 @@ import type {
   Listing,
   ListingItem,
   QuilletConfig,
+  SearchOptions,
+  SearchResult,
 } from './types.js'
 
 export interface GetOptions {
@@ -66,6 +68,7 @@ export interface QuilletClient {
   readonly fetch: typeof fetch
   get<T = unknown>(key: string, options?: GetOptions): Promise<Document<T>>
   list(prefix?: string, options?: ListOptions): Promise<Listing>
+  search(q: string, options?: SearchOptions): Promise<SearchResult>
   walk<T = unknown>(prefix?: string, options?: WalkOptions): AsyncIterable<WalkEntry<T>>
   tree(prefix?: string, options?: ListOptions): Promise<FolderNode>
   invalidate(key?: string): void
@@ -154,6 +157,29 @@ export function createClient(config: QuilletConfig, deps: ClientDependencies = {
       tags: options.tags?.join(','),
     })
     return read<Listing>(url, at === undefined && options.preview === undefined)
+  }
+
+  /**
+   * Which published pages answer a question, and where in each page.
+   *
+   * It takes **no `at` and no `preview`**: the API refuses both — there is no
+   * draft in the index, and it stores one state, the present — and offering an
+   * option whose only outcome is a 422 is offering a mistake.
+   *
+   * Cacheable like a listing, under its URL, which carries every parameter
+   * that changes the answer.
+   */
+  async function search(q: string, options: SearchOptions = {}): Promise<SearchResult> {
+    if (options.prefix !== undefined) assertPrefix(options.prefix)
+    const url = deliveryUrl(config, '/search', {
+      q,
+      locale: options.locale ?? config.locale,
+      prefix: options.prefix || undefined,
+      tags: options.tags?.join(','),
+      limit: options.limit,
+      offset: options.offset,
+    })
+    return read<SearchResult>(url, true)
   }
 
   /**
@@ -301,6 +327,7 @@ export function createClient(config: QuilletConfig, deps: ClientDependencies = {
     fetch: fetchImpl,
     get,
     list,
+    search,
     walk,
     tree,
     invalidate,

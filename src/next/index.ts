@@ -17,10 +17,11 @@ export interface NextOptions extends LoadOptions {
 interface Routes {
   content: string
   list: string
+  search: string
 }
 
 /**
- * The two cacheable routes, spelled out in full.
+ * The three cacheable routes, spelled out in full.
  *
  * Anchoring on the whole prefix rather than on `/content/` anywhere in the path
  * is what keeps a project named `content` from making the asset bytes route,
@@ -29,15 +30,19 @@ interface Routes {
  */
 function routesFor(project: string, env: string): Routes {
   const root = `/d/v1/${project}/${env}`
-  return { content: `${root}/content/`, list: `${root}/list` }
+  return { content: `${root}/content/`, list: `${root}/list`, search: `${root}/search` }
 }
 
-/** A document read or a listing — the only two answers worth storing, and the only two that are JSON. */
+/** A document read, a listing or a search — the three answers worth storing, and the three that are JSON. */
 function isRead(url: URL, routes: Routes): boolean {
-  return url.pathname.startsWith(routes.content) || url.pathname === routes.list
+  return (
+    url.pathname.startsWith(routes.content) ||
+    url.pathname === routes.list ||
+    url.pathname === routes.search
+  )
 }
 
-/** `quillet`, the project and environment, and the key or list prefix the URL names (spec §8). */
+/** `quillet`, the project and environment, and the key, list prefix or search the URL names (spec §8). */
 export function tagsFor(url: URL, project: string, env: string): string[] {
   const base = ['quillet', `quillet:${project}/${env}`]
   const routes = routesFor(project, env)
@@ -45,6 +50,12 @@ export function tagsFor(url: URL, project: string, env: string): string[] {
     return [...base, `quillet:${decodeURIComponent(url.pathname.slice(routes.content.length))}`]
   if (url.pathname === routes.list)
     return [...base, `quillet:list:${url.searchParams.get('prefix') ?? ''}`]
+  // One tag for *every* query rather than one per query string: the queries are
+  // unbounded and a site cannot enumerate them to revalidate, while what
+  // invalidates all of them is the same event. A site's webhook endpoint calls
+  // `revalidateTag('quillet:search:<project>/<env>')` on any
+  // `content.published`, `content.unpublished` or `content.deleted` envelope.
+  if (url.pathname === routes.search) return [...base, `quillet:search:${project}/${env}`]
   return base
 }
 

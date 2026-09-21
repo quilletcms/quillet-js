@@ -50,6 +50,54 @@ export interface FolderNode {
   children: FolderNode[]
 }
 
+/**
+ * Search's three shapes, hand-written ahead of the wire.
+ *
+ * The same note `ResolvedMeta['preview']` carries: the CMS's delivery search
+ * task has not yet landed in the `openapi.json` this package syncs against, so
+ * `Schemas['SearchHit']` does not exist. Once it has and `npm run api:sync`
+ * has been run again, these become `Schemas['SearchHit']` and
+ * `Schemas['SearchResult']` — safe to swap, not required to.
+ */
+export interface SearchOptions {
+  locale?: string
+  /** A slash-terminated folder path; only documents under it. */
+  prefix?: string
+  /** Every tag a document must carry. */
+  tags?: string[]
+  /** 1–50, default 10. */
+  limit?: number
+  /** 0-based; `offset + limit` may not exceed 200. */
+  offset?: number
+}
+
+export interface SearchHit {
+  key: string
+  title: string
+  /** Null on a hit about the page as a whole — and `anchor` is null with it. */
+  heading: string | null
+  /** The fragment to append to the page's URL, or null. */
+  anchor: string | null
+  /** Plain text. Mark the terms yourself; only you know how your page tokenises. */
+  snippet: string
+  /** Comparable within one answer and meaningless across two. */
+  score: number
+  locale: string
+  /** Set when the hit came from the project's default locale instead. */
+  fallbackLocale?: string
+}
+
+export interface SearchResult {
+  hits: SearchHit[]
+  /**
+   * The size of the 200-entry window per locale, not of the whole match set.
+   * It may exceed 200 where a fallback locale was merged in; paging still
+   * stops at 200.
+   */
+  total: number
+  _meta: { q: string; locale: string; limit: number; offset: number }
+}
+
 export interface AssetsConfig {
   mode: 'proxy' | 'signed'
   /** Site path the proxy is mounted at, no trailing slash. */
