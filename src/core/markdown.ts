@@ -8,6 +8,105 @@ import { unified } from 'unified'
 export interface MarkdownOptions {
   /** Keep raw HTML from the source. Off by default, so a variable's value cannot become markup. */
   allowHtml?: boolean
+  /**
+   * Put an `id` on every `h2` and `h3`, so a search hit's `anchor` has
+   * somewhere to land.
+   *
+   * **Off by default**, and that is deliberate: turning it on moves the HTML
+   * of every page every existing consumer renders, and a default that rewrote
+   * output on a patch release would be a breaking change wearing a feature's
+   * clothes.
+   */
+  headingIds?: boolean
+}
+
+/**
+ * The anchor a heading gets, shared with the CMS (delivery search spec §4.2).
+ *
+ * The CMS *predicts* this string when it indexes a page, and this package
+ * *renders* it — so a search hit's `anchor` is a fragment the rendered page
+ * actually has. The two implementations are held together by
+ * `test/fixtures/heading-slugs.json`, which is committed byte-identical here
+ * and in `quillet-cms/apps/api/test/fixtures/`, and asserted by a test in
+ * each.
+ *
+ * The input is whitespace-collapsed plain text. Letters and digits of any
+ * script are kept, so a French heading slugs to a French anchor rather than to
+ * a transliteration nobody linked to.
+ */
+export function headingSlug(text: string): string {
+  const slug = text
+    .toLowerCase()
+    .trim()
+    // Everything but letters, digits, whitespace and hyphens is dropped rather
+    // than replaced: `Quillet's` is one word, and hyphenating the apostrophe
+    // would make it two.
+    .replace(/[^\p{L}\p{N}\s-]/gu, '')
+    .replace(/\s/g, '-')
+  // A heading that is only punctuation has no slug at all, and an empty
+  // fragment is a link to the top of the page rather than to the section.
+  return slug || 'section'
+}
+
+/**
+ * One document's headings, in order, with repeats suffixed `-1`, `-2`, …
+ *
+ * Document order, because that is the only ordering the renderer and the
+ * indexer can agree on without reading each other's minds.
+ */
+export function headingSlugs(texts: string[]): string[] {
+  const seen = new Map<string, number>()
+  return texts.map((text) => {
+    const base = headingSlug(text)
+    const count = seen.get(base) ?? 0
+    seen.set(base, count + 1)
+    return count === 0 ? base : `${base}-${count}`
+  })
+}
+
+/** An hast element, in the shape the id pass walks. */
+interface HastNode {
+  type: string
+  tagName?: string
+  properties?: Record<string, unknown>
+  value?: string
+  children?: HastNode[]
+}
+
+/** The text of an hast subtree, whitespace-collapsed — what the slug is taken from. */
+function textOf(node: HastNode): string {
+  if (node.type === 'text') return node.value ?? ''
+  return (node.children ?? []).map(textOf).join('')
+}
+
+/**
+ * A rehype plugin that puts the shared slug on every `h2` and `h3`.
+ *
+ * Registered *after* `rehype-sanitize` rather than before it, and that is the
+ * whole point: the default schema lists `id` under `clobber`, so an id written
+ * ahead of the sanitizer comes out as `user-content-promoting-an-environment`
+ * — a fragment no CMS anchor and no site's table of contents points at. The
+ * value is not a caller's string either: it is `headingSlug`'s output, which
+ * is letters, digits and hyphens and nothing else, so nothing markup-shaped
+ * can reach an attribute this way.
+ *
+ * Written here rather than taken from `rehype-slug`, because the algorithm is
+ * not `rehype-slug`'s — it is the one the CMS indexes with, and a library's
+ * opinion about GitHub's slugger would break every deep link.
+ */
+function headingIdPlugin() {
+  return (tree: HastNode): void => {
+    const headings: HastNode[] = []
+    const walk = (node: HastNode): void => {
+      if (node.tagName === 'h2' || node.tagName === 'h3') headings.push(node)
+      for (const child of node.children ?? []) walk(child)
+    }
+    walk(tree)
+    const slugs = headingSlugs(headings.map((node) => textOf(node).replace(/\s+/gu, ' ').trim()))
+    headings.forEach((node, index) => {
+      node.properties = { ...(node.properties ?? {}), id: slugs[index] }
+    })
+  }
 }
 
 /**
@@ -19,15 +118,12 @@ export async function renderMarkdown(
   options: MarkdownOptions = {},
 ): Promise<string> {
   const base = unified().use(remarkParse).use(remarkGfm)
+  const html = options.allowHtml
+    ? base.use(remarkRehype, { allowDangerousHtml: true })
+    : base.use(remarkRehype).use(rehypeSanitize, defaultSchema)
+  const withIds = options.headingIds ? html.use(headingIdPlugin) : html
   const file = options.allowHtml
-    ? await base
-        .use(remarkRehype, { allowDangerousHtml: true })
-        .use(rehypeStringify, { allowDangerousHtml: true })
-        .process(markdown)
-    : await base
-        .use(remarkRehype)
-        .use(rehypeSanitize, defaultSchema)
-        .use(rehypeStringify)
-        .process(markdown)
+    ? await withIds.use(rehypeStringify, { allowDangerousHtml: true }).process(markdown)
+    : await withIds.use(rehypeStringify).process(markdown)
   return String(file)
 }
