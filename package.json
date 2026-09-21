@@ -47,6 +47,7 @@
     "prepare": "npm run build"
   },
   "dependencies": {
+    "mdast-util-to-string": "^4.0.0",
     "rehype-sanitize": "^6.0.0",
     "rehype-stringify": "^10.0.1",
     "remark-gfm": "^4.0.1",

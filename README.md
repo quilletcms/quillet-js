@@ -185,7 +185,10 @@ a test vector committed byte-identical in both repositories. Only top-level head
 the same headings the CMS indexes as sections — so one quoted in a blockquote or nested in a list
 item is left alone. `headingSlugs` is the pass over one document's headings in order, suffixing
 repeats `x`, `x-1`, `x-2`, and is what the renderer uses; call it yourself if you build a table of
-contents beside the HTML.
+contents beside the HTML. The text an id is slugged from is the heading's **Markdown** text as the
+CMS reads it — `mdast-util-to-string` with image alt text left out — so a footnote reference
+contributes nothing and raw HTML in a heading contributes its own characters, exactly as they do on
+the anchor the CMS indexed.
 
 Those ids are written **after** the sanitizer, so they are the bare slug rather than the
 `user-content-` prefixed one the default schema's clobber protection would produce — a prefixed id
