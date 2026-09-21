@@ -84,4 +84,16 @@ describe('renderMarkdown headingIds', () => {
     const html = await renderMarkdown('## Hi\n\n<script>alert(1)</script>', { headingIds: true })
     expect(html).not.toContain('<script>')
   })
+
+  it('ids only the top-level heading, not one quoted ahead of it, mirroring the CMS boundary rule', async () => {
+    const html = await renderMarkdown('> ## Overview\n\n## Overview\n\nBody.', { headingIds: true })
+    // The quoted heading consumes no slug: the real one is plain `#overview`, not `#overview-1`.
+    expect(html).toContain('<h2 id="overview">Overview</h2>')
+    expect(html).not.toContain('id="overview-1"')
+  })
+
+  it('leaves a heading nested in a list item without an id', async () => {
+    const html = await renderMarkdown('- ## Overview\n\nBody.', { headingIds: true })
+    expect(html).not.toContain('id=')
+  })
 })
