@@ -98,6 +98,23 @@ export interface SearchResult {
   _meta: { q: string; locale: string; limit: number; offset: number }
 }
 
+/**
+ * An asset reference as a Markdown body writes it: the asset's id, and the
+ * origin-less delivery path it was written as (`/d/v1/<slug>/assets/<id>`,
+ * without any query).
+ */
+export interface MarkdownAssetRef {
+  id: string
+  path: string
+}
+
+/**
+ * What a site renders such a reference as: its own proxy path, or an absolute
+ * URL at the CMS. `client.assets.resolveMarkdownUrl` is the one this package
+ * builds from a configuration, and any function of this shape will do.
+ */
+export type ResolveAssetUrl = (ref: MarkdownAssetRef) => string
+
 export interface AssetsConfig {
   mode: 'proxy' | 'signed'
   /** Site path the proxy is mounted at, no trailing slash. */

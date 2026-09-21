@@ -197,6 +197,26 @@ output, which is letters, digits and hyphens and nothing else. The trade is the 
 writes its own anchors already makes — a heading id can shadow a same-named global in the page's
 own scripts — so if your scripts read bare globals off `window`, name them out of a heading's way.
 
+### Images in Markdown
+
+A Markdown body writes an image as `/d/v1/<slug>/assets/<id>` — a path with no origin, because the
+CMS does not know which host will render it. `resolveAssetUrl` says what those become: it is handed
+the `{ id, path }` of every such reference in an image, a link or a link definition and its answer
+replaces the path, keeping any `?w=` or `?f=` query. Absolute URLs and every other path are left
+exactly as written.
+
+```ts
+await q.renderMarkdown(doc.content) // the client's own resolver, already filled in
+await renderMarkdown(doc.content, { resolveAssetUrl: q.assets.resolveMarkdownUrl })
+```
+
+`assets.proxyPublic` decides what that resolver answers. Set, a reference becomes your own
+`<assets.path>/<id>`, so every image is same-origin and no CMS host appears in your HTML; unset —
+and in `signed` mode, where there is no proxy to send a public file through — it becomes the path
+against the CMS the client reads from. Nothing is signed and nothing needs to be: a private asset
+is refused in a Markdown body at save, so every reference here is to a public file. An option you
+pass to `q.renderMarkdown` yourself wins, `resolveAssetUrl` included.
+
 ## Types
 
 ```bash
@@ -253,6 +273,11 @@ npm run api:sync -- ../quillet-cms/openapi.json   # refresh the wire types from 
 
 ### Unreleased
 
+- `renderMarkdown` gained `resolveAssetUrl`, which rewrites the origin-less
+  `/d/v1/<slug>/assets/<id>` references a Markdown body now carries into URLs your pages can
+  render. `q.assets.resolveMarkdownUrl` is the resolver built from your `assets` configuration —
+  `proxyPublic` decides between your proxy path and the CMS's own — and `q.renderMarkdown` is
+  `renderMarkdown` with it filled in. Without a resolver the output is unchanged.
 - `q.search(q, options)` reads the delivery API's search route, cached like a listing and tagged
   `quillet:search:<project>/<env>`. `renderMarkdown` gained `headingIds`, which renders the anchors
   those hits point at, and `headingSlug` / `headingSlugs` are exported for a site that writes its
