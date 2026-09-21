@@ -501,3 +501,75 @@ describe('config on the client', () => {
     expect(JSON.stringify(q.config)).toContain('https://cms.test')
   })
 })
+
+const results = {
+  hits: [
+    {
+      key: 'docs/cms/publishing',
+      title: 'Publishing',
+      heading: 'Promoting an environment',
+      anchor: 'promoting-an-environment',
+      snippet: '…before a promotion…',
+      score: 3.75,
+      locale: 'en-US',
+    },
+  ],
+  total: 1,
+  _meta: { q: 'promotion', locale: 'en-US', limit: 10, offset: 0 },
+}
+
+describe('search', () => {
+  it('builds the URL with every parameter that changes the answer', async () => {
+    const { fetch, calls } = fakeFetch(() => jsonResponse(results))
+    const q = createClient(testConfig({ locale: 'en-US', fetch }))
+    const answer = await q.search('promotion', {
+      locale: 'de-DE',
+      prefix: 'docs/',
+      tags: ['guide', 'beta'],
+      limit: 5,
+      offset: 5,
+    })
+    expect(calls[0].url).toBe(
+      'https://cms.test/d/v1/acme/main/search?q=promotion&locale=de-DE&prefix=docs%2F&tags=guide%2Cbeta&limit=5&offset=5',
+    )
+    expect(answer.hits[0].anchor).toBe('promoting-an-environment')
+  })
+
+  it('falls back to the configured locale and sends nothing it was not given', async () => {
+    const { fetch, calls } = fakeFetch(() => jsonResponse(results))
+    const q = createClient(testConfig({ locale: 'en-US', fetch }))
+    await q.search('promotion')
+    expect(calls[0].url).toBe('https://cms.test/d/v1/acme/main/search?q=promotion&locale=en-US')
+  })
+
+  it('refuses a bad prefix before any request', async () => {
+    const { fetch, calls } = fakeFetch(() => jsonResponse(results))
+    const q = createClient(testConfig({ fetch }))
+    await expect(q.search('promotion', { prefix: 'docs' })).rejects.toMatchObject({
+      code: 'invalid_prefix',
+    })
+    expect(calls).toHaveLength(0)
+  })
+
+  it('caches an answer under its URL, so a repeated question does not fetch', async () => {
+    const { fetch, calls } = fakeFetch(() => jsonResponse(results))
+    // A ttl, because a store with none revalidates every read: what is asserted
+    // here is that the URL is the key, not that the default caches anything.
+    const q = createClient(testConfig({ fetch, cache: { ttl: 600 } }), {
+      cache: new ResponseCache(),
+    })
+    await q.search('promotion')
+    await q.search('promotion')
+    expect(calls).toHaveLength(1)
+  })
+
+  it('answers a fresh copy each time, so a caller sorting hits cannot corrupt the store', async () => {
+    const { fetch } = fakeFetch(() => jsonResponse(results))
+    const q = createClient(testConfig({ fetch, cache: { ttl: 600 } }), {
+      cache: new ResponseCache(),
+    })
+    const first = await q.search('promotion')
+    first.hits.length = 0
+    expect((await q.search('promotion')).hits).toHaveLength(1)
+  })
+})

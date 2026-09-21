@@ -161,3 +161,39 @@ describe('assetRoute', () => {
     expect(head.body).toBeNull()
   })
 })
+
+describe('tagsFor on a search URL', () => {
+  it('answers one tag for every query, because the queries are unbounded', () => {
+    const tags = tagsFor(
+      new URL('https://cms.test/d/v1/acme/main/search?q=anything&prefix=docs%2F'),
+      'acme',
+      'main',
+    )
+    expect(tags).toEqual(['quillet', 'quillet:acme/main', 'quillet:search:acme/main'])
+    // Two different questions share the tag: a site cannot enumerate its
+    // queries to revalidate them, and what invalidates all of them is one
+    // event.
+    expect(
+      tagsFor(new URL('https://cms.test/d/v1/acme/main/search?q=other'), 'acme', 'main'),
+    ).toEqual(tags)
+  })
+
+  it('is a read Next stores, and a project named search is still not one', async () => {
+    const { fetch, calls } = fakeFetch(() => jsonResponse({ hits: [], total: 0 }))
+    const wrapped = withNextCache(fetch, 'search', 'main')
+    await wrapped('https://cms.test/d/v1/search/main/search?q=anything')
+    // The asset bytes route of a project named `search` must never look like a
+    // search read: the whole prefix is anchored, not the last segment, and a
+    // private file's bytes must not reach the data cache.
+    await wrapped('https://cms.test/d/v1/search/assets/aaaaaaaaaaaaaaaaaaaaaaaaaa')
+
+    const read = calls[0].init as { next?: { tags: string[] } }
+    expect(read.next?.tags).toEqual([
+      'quillet',
+      'quillet:search/main',
+      'quillet:search:search/main',
+    ])
+    expect(calls[1].init.cache).toBe('no-store')
+    expect((calls[1].init as { next?: unknown }).next).toBeUndefined()
+  })
+})

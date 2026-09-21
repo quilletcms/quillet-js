@@ -62,6 +62,37 @@ every node's `path` is free of a trailing slash — `tree('docs/')` answers `doc
 `''`. Errors are `NotFoundError`, `UnauthorizedError`, `RateLimitedError`, `NetworkError`, all
 `QuilletError` with `status`, `code` and `details`.
 
+## Search
+
+```ts
+const answer = await q.search('promotion', { prefix: 'docs/', tags: ['guide'], limit: 5 })
+for (const hit of answer.hits) {
+  const href = hit.anchor ? `/${hit.key}#${hit.anchor}` : `/${hit.key}`
+}
+```
+
+`search` asks one environment's **published** content. `q` is required, 1 to 200 characters, and
+Mongo's own grammar works inside it — `"a phrase"` and `-excluded`. There is no fuzzy matching and
+no prefix matching: `promot` does not find _promotion_. The options are `locale` (the configured
+one by default), `prefix` (slash-terminated, and checked here before any request is spent), `tags`
+(a document must carry every one), `limit` (1–50, 10 by default) and `offset` (0-based). There is
+no `at` and no `preview`: the API refuses both — no draft is ever indexed and the index stores one
+state, the present — and an option whose only outcome is a 422 is an option not worth offering.
+
+A hit names the document, the heading the answer was found under and that heading's `anchor`, the
+fragment to append to the page's URL. `heading` and `anchor` are null **together**, on a hit about
+the page as a whole. `snippet` is plain text with no markup at all: mark the terms yourself, which
+is the only way the marking can match how your page tokenises. `score` is comparable within one
+answer and meaningless across two — sort by it, show it if you like, but do not threshold on it.
+`locale` is the locale the text was written in, and `fallbackLocale` appears only where the key had
+nothing in the locale you asked for and the project's default answered instead.
+
+Paging stops at the first 200 results: `offset + limit` may not exceed 200, and `total` is the size
+of that window rather than of the whole match set — exact for everything you can reach, and larger
+than 200 only where a fallback locale was merged in. An answer is cached like a listing, under a
+URL that carries every parameter that changes it. A project with search turned off answers **404**,
+which arrives as a `NotFoundError`: the route does not exist for it.
+
 ## Preview drafts
 
 `get`, `list`, `tree` and `walk` all take a `preview` token, minted by the Quillet dashboard's
@@ -128,10 +159,12 @@ that works there. Public files proxy fine on any release.
 ## Variables and Markdown
 
 ```ts
-import { interpolate, renderMarkdown } from '@quillet/sdk'
+import { headingSlug, headingSlugs, interpolate, renderMarkdown } from '@quillet/sdk'
 
 interpolate('hello {{ user_name }}!', { user_name: 'Iegor' }) // hello Iegor!
 await renderMarkdown(doc.content) // HTML, sanitised; { allowHtml: true } keeps raw HTML
+await renderMarkdown(doc.content, { headingIds: true }) // <h2 id="promoting-an-environment">
+headingSlug('Promoting an Environment') // promoting-an-environment
 ```
 
 `{{ name }}` and `{{ a.b }}`, nothing else. A missing variable is kept as written, or pass
@@ -143,6 +176,21 @@ so escape anything a reader can influence before you pass it as a variable.
 `renderMarkdown` sanitises its output by default. `{ allowHtml: true }` turns sanitising **off**
 entirely — raw HTML in the Markdown reaches the page as written, script tags included — so pass it
 only for content you trust, never for anything a reader or an untrusted editor can influence.
+
+`renderMarkdown` emits **no heading ids by default**, so no page any existing consumer renders
+moves. `{ headingIds: true }` puts an `id` on every `h2` and `h3` — an `h1` is the page, and its
+anchor is the document — using `headingSlug`, which is the same algorithm the CMS indexes with:
+a search hit's `anchor` and the `id` on the page are the same string by construction, held to it by
+a test vector committed byte-identical in both repositories. `headingSlugs` is the pass over one
+document's headings in order, suffixing repeats `x`, `x-1`, `x-2`, and is what the renderer uses;
+call it yourself if you build a table of contents beside the HTML.
+
+Those ids are written **after** the sanitizer, so they are the bare slug rather than the
+`user-content-` prefixed one the default schema's clobber protection would produce — a prefixed id
+is a fragment no CMS anchor points at. The value is never a caller's string: it is `headingSlug`'s
+output, which is letters, digits and hyphens and nothing else. The trade is the one every site that
+writes its own anchors already makes — a heading id can shadow a same-named global in the page's
+own scripts — so if your scripts read bare globals off `window`, name them out of a heading's way.
 
 ## Types
 
@@ -163,9 +211,14 @@ export const q = quilletNext()
 ```
 
 Every read is tagged `quillet`, `quillet:<project>/<env>` and `quillet:<key>` (or
-`quillet:list:<prefix>`), so `revalidateTag('quillet:docs/intro')` refreshes one page and
-`revalidateTag('quillet')` everything. Only content reads and listings are cached: asset bytes and
-a pinned `at=` read are fetched `no-store`, so no private file's bytes are ever stored there.
+`quillet:list:<prefix>`, or `quillet:search:<project>/<env>`), so
+`revalidateTag('quillet:docs/intro')` refreshes one page and `revalidateTag('quillet')` everything.
+Every search shares one tag rather than having one per query string: the queries are unbounded and
+a site cannot enumerate them to revalidate, while what invalidates all of them is the same event —
+call `revalidateTag('quillet:search:<project>/<env>')` from your webhook endpoint on any
+`content.published`, `content.unpublished` or `content.deleted`. Only content reads, listings and
+searches are cached: asset bytes and a pinned `at=` read are fetched `no-store`, so no private
+file's bytes are ever stored there.
 Next's data cache is the cache; the SDK's own is off. Next caches nothing unless told, so every
 read is stored for `revalidate` seconds — 60 by default, `quilletNext({}, { revalidate: false })`
 to keep it until a tag is revalidated.
@@ -195,6 +248,10 @@ npm run api:sync -- ../quillet-cms/openapi.json   # refresh the wire types from 
 
 ### Unreleased
 
+- `q.search(q, options)` reads the delivery API's search route, cached like a listing and tagged
+  `quillet:search:<project>/<env>`. `renderMarkdown` gained `headingIds`, which renders the anchors
+  those hits point at, and `headingSlug` / `headingSlugs` are exported for a site that writes its
+  own HTML. `headingIds` is **off by default**, so no page any existing consumer renders moves.
 - **Breaking:** `FolderNode.path` no longer ends in a slash. `tree('docs/')` answers `docs` where
   it used to answer `docs/`, and the root of a whole environment is `''`. The wire types `Listing`,
   `Folder` and `Listing.prefix` are unchanged and stay slash-terminated.

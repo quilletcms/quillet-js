@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { renderMarkdown } from '../../src/core/markdown.js'
+import { headingSlug, headingSlugs, renderMarkdown } from '../../src/core/markdown.js'
+import vector from '../fixtures/heading-slugs.json' with { type: 'json' }
 
 describe('renderMarkdown', () => {
   it('renders CommonMark and GFM', async () => {
@@ -32,5 +33,55 @@ describe('renderMarkdown', () => {
     const html = await renderMarkdown('[Quillet](https://quillet.dev) and `code`')
     expect(html).toContain('<a href="https://quillet.dev">Quillet</a>')
     expect(html).toContain('<code>code</code>')
+  })
+})
+
+/**
+ * The same file `quillet-cms/apps/api/test/fixtures/heading-slugs.json` holds,
+ * byte for byte.
+ *
+ * The CMS predicts the anchor it indexes and this package renders the `id` the
+ * anchor points at. They have to produce the same string for the same heading
+ * or every deep link in every search answer is broken — silently, and for
+ * exactly the headings whose text has punctuation in it.
+ */
+describe('headingSlug', () => {
+  it.each(vector.pairs)('slugs $text', ({ text, slug }) => {
+    expect(headingSlug(text)).toBe(slug)
+  })
+
+  it('never answers an empty string', () => {
+    expect(headingSlug('—')).toBe('section')
+    expect(headingSlug('')).toBe('section')
+  })
+})
+
+describe('headingSlugs', () => {
+  it('suffixes duplicates in document order', () => {
+    expect(headingSlugs(vector.duplicates.texts)).toEqual(vector.duplicates.slugs)
+  })
+})
+
+describe('renderMarkdown headingIds', () => {
+  const md =
+    '# Title\n\n## Promoting an Environment\n\nBody.\n\n### CI/CD\n\nMore.\n\n## Promoting an Environment\n\nAgain.'
+
+  it('emits no ids by default, so no existing consumer’s HTML moves', async () => {
+    const html = await renderMarkdown(md)
+    expect(html).not.toContain('id=')
+  })
+
+  it('puts the shared slug on h2 and h3 when asked, with duplicates suffixed', async () => {
+    const html = await renderMarkdown(md, { headingIds: true })
+    expect(html).toContain('<h2 id="promoting-an-environment">')
+    expect(html).toContain('<h3 id="cicd">')
+    expect(html).toContain('<h2 id="promoting-an-environment-1">')
+    // The page's own heading is the page, and its anchor is the document.
+    expect(html).toContain('<h1>Title</h1>')
+  })
+
+  it('still sanitises with ids on', async () => {
+    const html = await renderMarkdown('## Hi\n\n<script>alert(1)</script>', { headingIds: true })
+    expect(html).not.toContain('<script>')
   })
 })
