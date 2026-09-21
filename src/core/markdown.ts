@@ -1,3 +1,4 @@
+import { toString as mdastToString } from 'mdast-util-to-string'
 import rehypeSanitize, { defaultSchema } from 'rehype-sanitize'
 import rehypeStringify from 'rehype-stringify'
 import remarkGfm from 'remark-gfm'
@@ -66,23 +67,78 @@ export function headingSlugs(texts: string[]): string[] {
   })
 }
 
+/** An mdast node, in the shape the slug pass walks. */
+interface MdastNode {
+  type: string
+  depth?: number
+  children?: MdastNode[]
+}
+
 /** An hast element, in the shape the id pass walks. */
 interface HastNode {
   type: string
   tagName?: string
   properties?: Record<string, unknown>
-  value?: string
   children?: HastNode[]
 }
 
-/** The text of an hast subtree, whitespace-collapsed — what the slug is taken from. */
-function textOf(node: HastNode): string {
-  if (node.type === 'text') return node.value ?? ''
-  return (node.children ?? []).map(textOf).join('')
+/** The run's file, in the one shape the two passes use to speak to each other. */
+interface RunFile {
+  data: Record<string, unknown>
+}
+
+/** Where the Markdown pass leaves this run's slugs for the HTML pass to spend. */
+const SLUGS = 'quilletHeadingSlugs'
+
+/**
+ * A heading that opens a section, which is the CMS's rule verbatim
+ * (`isBoundary` in `quillet-cms/apps/api/src/search/extract/markdown.ts`).
+ *
+ * An `h1` is the page, and its anchor is the document; an `h4` and below is
+ * not in a site's table of contents, so an anchor at one points at a place the
+ * reader's page has no entry for.
+ */
+function isBoundary(node: MdastNode): boolean {
+  return node.type === 'heading' && (node.depth === 2 || node.depth === 3)
 }
 
 /**
- * A rehype plugin that puts the shared slug on every top-level `h2` and `h3`.
+ * A remark plugin that computes this document's slugs from the **Markdown**.
+ *
+ * The text a slug is taken from is the mdast heading's, read exactly as the
+ * CMS reads it when it indexes the page: `mdast-util-to-string` with image alt
+ * text left out. Reading it off the rendered HTML instead — which is what this
+ * file used to do — is a *second* definition of "the heading's text", and the
+ * two disagree wherever the two trees do. A footnote reference is nothing in
+ * Markdown and the digit `1` on the page, so `## Heading[^1]` followed by
+ * `## Heading` slugged to `heading1`, `heading` here and `heading`,
+ * `heading-1` there. Raw HTML goes the other way: `## A <b>x</b> B` is
+ * `a-x-b` on the page and `a-bxb-b` in Markdown, because an mdast `html` node
+ * carries its own characters. Either disagreement moves an id off the anchor
+ * the CMS already indexed, silently, for exactly the headings nobody thinks to
+ * try. There is one definition now, and it is the CMS's.
+ *
+ * Whitespace is collapsed first, because that is the shape §4.2 defines the
+ * slug over and the shape the CMS's `collapse` hands `headingSlug`.
+ *
+ * Only the root's own children are considered, and that too is the CMS's rule:
+ * a heading quoted in a blockquote or nested in a list item is no section
+ * boundary there, so it takes no id here and consumes no slot in the
+ * duplicate-suffix sequence — otherwise a quoted `## Overview` ahead of a real
+ * one would steal `#overview` and leave the CMS's predicted anchor pointing at
+ * the wrong heading.
+ */
+function headingSlugPlugin() {
+  return (tree: MdastNode, file: RunFile): void => {
+    const texts = (tree.children ?? [])
+      .filter(isBoundary)
+      .map((node) => mdastToString(node, { includeImageAlt: false }).replace(/\s+/gu, ' ').trim())
+    file.data[SLUGS] = headingSlugs(texts)
+  }
+}
+
+/**
+ * A rehype plugin that spends those slugs on the top-level `h2`s and `h3`s.
  *
  * Registered *after* `rehype-sanitize` rather than before it, and that is the
  * whole point: the default schema lists `id` under `clobber`, so an id written
@@ -96,22 +152,22 @@ function textOf(node: HastNode): string {
  * not `rehype-slug`'s — it is the one the CMS indexes with, and a library's
  * opinion about GitHub's slugger would break every deep link.
  *
- * Only the tree's direct children are considered, not every `h2`/`h3`
- * anywhere in the document: `remark-rehype` maps the mdast root's children to
- * the hast root's children one-to-one, so this is exactly the CMS's
- * `isBoundary` rule (`quillet-cms/apps/api/src/search/extract/markdown.ts`),
- * which walks only `root.children`. A heading quoted in a blockquote or
- * nested in a list item is not a section boundary there either, so it gets no
- * id here and consumes no slot in the duplicate-suffix sequence — otherwise a
- * quoted `## Overview` ahead of a real one would steal `#overview` and leave
- * the CMS's predicted anchor pointing at the wrong heading.
+ * The i-th top-level heading gets the i-th slug: `remark-rehype` maps the
+ * mdast root's children to the hast root's children one-to-one, and the
+ * sanitizer keeps an element where it found it, so the two lists are the same
+ * headings in the same order. Position is all that is matched on — the text is
+ * never re-read here, since re-reading it is the bug. If the counts ever
+ * disagree the run has an assumption wrong, and the pass leaves the document
+ * alone: a page with no ids loses its deep links, while a page with *shifted*
+ * ids sends every reader who follows one to the wrong section.
  */
 function headingIdPlugin() {
-  return (tree: HastNode): void => {
+  return (tree: HastNode, file: RunFile): void => {
+    const slugs = file.data[SLUGS] as string[] | undefined
     const headings = (tree.children ?? []).filter(
       (node) => node.tagName === 'h2' || node.tagName === 'h3',
     )
-    const slugs = headingSlugs(headings.map((node) => textOf(node).replace(/\s+/gu, ' ').trim()))
+    if (!slugs || slugs.length !== headings.length) return
     headings.forEach((node, index) => {
       node.properties = { ...(node.properties ?? {}), id: slugs[index] }
     })
@@ -126,7 +182,8 @@ export async function renderMarkdown(
   markdown: string,
   options: MarkdownOptions = {},
 ): Promise<string> {
-  const base = unified().use(remarkParse).use(remarkGfm)
+  const parsed = unified().use(remarkParse).use(remarkGfm)
+  const base = options.headingIds ? parsed.use(headingSlugPlugin) : parsed
   const html = options.allowHtml
     ? base.use(remarkRehype, { allowDangerousHtml: true })
     : base.use(remarkRehype).use(rehypeSanitize, defaultSchema)

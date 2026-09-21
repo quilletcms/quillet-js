@@ -96,4 +96,40 @@ describe('renderMarkdown headingIds', () => {
     const html = await renderMarkdown('- ## Overview\n\nBody.', { headingIds: true })
     expect(html).not.toContain('id=')
   })
+
+  /**
+   * The id is taken from the heading's *Markdown*, which is the text the CMS
+   * indexes — not from the HTML it renders to. The two differ here: a footnote
+   * reference is nothing in Markdown and a `1` on the page, so reading the
+   * page gave `heading1` and `heading` where the CMS had predicted `heading`
+   * and `heading-1`, and every anchor into the second section was broken.
+   */
+  it('reads a footnote reference as the CMS does — as nothing', async () => {
+    const html = await renderMarkdown(
+      '## Heading[^1]\n\nBody.\n\n## Heading\n\nMore.\n\n[^1]: A note.\n',
+      { headingIds: true },
+    )
+    expect(html).toContain('<h2 id="heading">')
+    expect(html).toContain('<h2 id="heading-1">')
+    expect(html).not.toContain('id="heading1"')
+  })
+
+  /**
+   * And the same disagreement the other way: raw HTML is markup on the page
+   * and its own characters in Markdown, so the CMS slugs the tags themselves.
+   */
+  it('reads raw HTML in a heading as the CMS does — as its own characters', async () => {
+    const html = await renderMarkdown('## A <b>x</b> B\n\nBody.', { headingIds: true })
+    expect(html).toContain('<h2 id="a-bxb-b">')
+  })
+
+  it('leaves image alt text out, as the CMS does', async () => {
+    const html = await renderMarkdown('## Logo ![alt](x.png) here\n\nBody.', { headingIds: true })
+    expect(html).toContain('<h2 id="logo-here">')
+  })
+
+  it.each(vector.pairs)('renders $text with the vector\u2019s own id', async ({ text, slug }) => {
+    const html = await renderMarkdown(`## ${text}\n\nBody.`, { headingIds: true })
+    expect(html).toContain(`<h2 id="${slug}">`)
+  })
 })
