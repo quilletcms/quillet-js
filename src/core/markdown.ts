@@ -9,8 +9,10 @@ export interface MarkdownOptions {
   /** Keep raw HTML from the source. Off by default, so a variable's value cannot become markup. */
   allowHtml?: boolean
   /**
-   * Put an `id` on every `h2` and `h3`, so a search hit's `anchor` has
-   * somewhere to land.
+   * Put an `id` on every top-level `h2` and `h3`, so a search hit's `anchor`
+   * has somewhere to land. Only headings at the document's top level get an
+   * id — the same headings the CMS indexes as sections — so one quoted in a
+   * blockquote or nested in a list item is left alone.
    *
    * **Off by default**, and that is deliberate: turning it on moves the HTML
    * of every page every existing consumer renders, and a default that rewrote
@@ -80,7 +82,7 @@ function textOf(node: HastNode): string {
 }
 
 /**
- * A rehype plugin that puts the shared slug on every `h2` and `h3`.
+ * A rehype plugin that puts the shared slug on every top-level `h2` and `h3`.
  *
  * Registered *after* `rehype-sanitize` rather than before it, and that is the
  * whole point: the default schema lists `id` under `clobber`, so an id written
@@ -93,15 +95,22 @@ function textOf(node: HastNode): string {
  * Written here rather than taken from `rehype-slug`, because the algorithm is
  * not `rehype-slug`'s — it is the one the CMS indexes with, and a library's
  * opinion about GitHub's slugger would break every deep link.
+ *
+ * Only the tree's direct children are considered, not every `h2`/`h3`
+ * anywhere in the document: `remark-rehype` maps the mdast root's children to
+ * the hast root's children one-to-one, so this is exactly the CMS's
+ * `isBoundary` rule (`quillet-cms/apps/api/src/search/extract/markdown.ts`),
+ * which walks only `root.children`. A heading quoted in a blockquote or
+ * nested in a list item is not a section boundary there either, so it gets no
+ * id here and consumes no slot in the duplicate-suffix sequence — otherwise a
+ * quoted `## Overview` ahead of a real one would steal `#overview` and leave
+ * the CMS's predicted anchor pointing at the wrong heading.
  */
 function headingIdPlugin() {
   return (tree: HastNode): void => {
-    const headings: HastNode[] = []
-    const walk = (node: HastNode): void => {
-      if (node.tagName === 'h2' || node.tagName === 'h3') headings.push(node)
-      for (const child of node.children ?? []) walk(child)
-    }
-    walk(tree)
+    const headings = (tree.children ?? []).filter(
+      (node) => node.tagName === 'h2' || node.tagName === 'h3',
+    )
     const slugs = headingSlugs(headings.map((node) => textOf(node).replace(/\s+/gu, ' ').trim()))
     headings.forEach((node, index) => {
       node.properties = { ...(node.properties ?? {}), id: slugs[index] }

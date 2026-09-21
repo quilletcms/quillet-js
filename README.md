@@ -181,9 +181,11 @@ only for content you trust, never for anything a reader or an untrusted editor c
 moves. `{ headingIds: true }` puts an `id` on every `h2` and `h3` — an `h1` is the page, and its
 anchor is the document — using `headingSlug`, which is the same algorithm the CMS indexes with:
 a search hit's `anchor` and the `id` on the page are the same string by construction, held to it by
-a test vector committed byte-identical in both repositories. `headingSlugs` is the pass over one
-document's headings in order, suffixing repeats `x`, `x-1`, `x-2`, and is what the renderer uses;
-call it yourself if you build a table of contents beside the HTML.
+a test vector committed byte-identical in both repositories. Only top-level headings get an id —
+the same headings the CMS indexes as sections — so one quoted in a blockquote or nested in a list
+item is left alone. `headingSlugs` is the pass over one document's headings in order, suffixing
+repeats `x`, `x-1`, `x-2`, and is what the renderer uses; call it yourself if you build a table of
+contents beside the HTML.
 
 Those ids are written **after** the sanitizer, so they are the bare slug rather than the
 `user-content-` prefixed one the default schema's clobber protection would produce — a prefixed id
