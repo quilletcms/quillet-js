@@ -1,0 +1,109 @@
+name: release
+
+# Run by hand, on main: Actions → release → Run workflow, or
+#   gh workflow run release -f version=1.1.0
+# It releases the version package.json already names — the bump and the changelog entry land first,
+# through a pull request — so `version` is a confirmation, not a choice. The run checks the package,
+# tags that commit v<version>, publishes the tag to npm and writes the GitHub release from the
+# changelog. Tag and publish happen in this one run because a tag pushed with GITHUB_TOKEN starts no
+# other workflow.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version to release, exactly as package.json on main says it (e.g. 1.1.0)
+        required: true
+        type: string
+      dry_run:
+        description: Check and pack everything, but tag, publish and release nothing
+        type: boolean
+        default: false
+
+permissions:
+  contents: write # the tag and the GitHub release
+  id-token: write # npm provenance
+
+# One release at a time; a second run waits rather than racing the first to the same tag.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    env:
+      VERSION: ${{ inputs.version }}
+      TAG: v${{ inputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          registry-url: https://registry.npmjs.org
+          cache: npm
+
+      - name: the version is releasable
+        run: |
+          if [ "$GITHUB_REF" != refs/heads/main ]; then
+            echo "::error::releases are cut from main, not $GITHUB_REF"
+            exit 1
+          fi
+          name=$(node -p "require('./package.json').name")
+          current=$(node -p "require('./package.json').version")
+          if [ "$VERSION" != "$current" ]; then
+            echo "::error::asked to release $VERSION, but package.json on main says $current"
+            exit 1
+          fi
+          if npm view "$name@$VERSION" version >/dev/null 2>&1; then
+            echo "::error::$name@$VERSION is already on npm; npm never takes the same version twice"
+            exit 1
+          fi
+          # A tag already on this commit is a rerun after a failed publish, and is reused. One on any
+          # other commit means the version was cut from different code: refuse.
+          if git fetch --quiet origin "refs/tags/$TAG:refs/tags/$TAG" 2>/dev/null; then
+            if [ "$(git rev-parse "$TAG^{commit}")" != "$(git rev-parse HEAD)" ]; then
+              echo "::error::$TAG already exists on another commit"
+              exit 1
+            fi
+            echo "$TAG already points at this commit; reusing it"
+          fi
+
+      - name: the changelog has an entry for it
+        run: |
+          # Everything under `### <version>` in README.md's changelog, up to the next heading.
+          awk -v h="### $VERSION" '$0 == h { f = 1; next } f && /^##/ { exit } f' README.md \
+            > "$RUNNER_TEMP/notes.md"
+          if ! grep -q '[^[:space:]]' "$RUNNER_TEMP/notes.md"; then
+            echo "::error::README.md's changelog has no '### $VERSION' entry"
+            exit 1
+          fi
+          cat "$RUNNER_TEMP/notes.md"
+
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+      - run: npm pack --dry-run
+
+      - name: tag
+        if: ${{ !inputs.dry_run }}
+        run: |
+          if git rev-parse --quiet --verify "refs/tags/$TAG" >/dev/null; then exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -a "$TAG" -m "$TAG"
+          git push origin "refs/tags/$TAG"
+
+      - name: publish
+        run: npm publish --provenance --access public ${{ inputs.dry_run && '--dry-run' || '' }}
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+
+      - name: GitHub release
+        if: ${{ !inputs.dry_run }}
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then exit 0; fi
+          gh release create "$TAG" --verify-tag --title "$TAG" --notes-file "$RUNNER_TEMP/notes.md"
+        env:
+          GH_TOKEN: ${{ github.token }}

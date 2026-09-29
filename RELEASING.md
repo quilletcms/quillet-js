@@ -1,9 +1,11 @@
 # Releasing @quillet/sdk
 
-A release is a `v<version>` tag on `main`. Pushing it runs `.github/workflows/publish.yml`, which
-checks that the tag matches `package.json`, runs lint, typecheck, tests and the build, and publishes
-to npm with provenance. Nobody publishes from a laptop: a local `npm publish` skips those checks and
-carries no provenance.
+A release is one run of the **release** workflow (`.github/workflows/release.yml`), started by hand
+on `main`. It releases the version `package.json` already names: it checks that version is new and
+has a changelog entry, runs lint, typecheck, tests and the build, tags the commit `v<version>`,
+publishes that tag to npm with provenance, and writes the GitHub release from the changelog.
+Nobody publishes from a laptop, and nobody pushes a release tag by hand: the workflow makes the tag
+and publishes it in the same run.
 
 ## Once, before the first release
 
@@ -24,72 +26,72 @@ carries no provenance.
 
 ## Every release
 
-1. **Start from a current `main`** with a clean tree, on the Node `.nvmrc` names:
-
-   ```bash
-   git switch main && git pull
-   nvm use && npm ci
-   ```
-
-2. **Refresh the wire types** if the CMS's delivery API changed since the last release, and commit
-   what changes:
+1. **Refresh the wire types** if the CMS's delivery API changed since the last release, through a
+   pull request:
 
    ```bash
    npm run api:sync -- ../quillet-cms/openapi.json
    ```
 
-3. **Bump the version and write the changelog**, on a branch, through a pull request. Semver: a
+2. **Bump the version and write the changelog**, on a branch, through a pull request. Semver: a
    breaking change bumps the major, a new feature the minor, a fix the patch.
 
    ```bash
-   git switch -c release/1.1.0
-   npm version 1.1.0 --no-git-tag-version   # package.json and package-lock.json
+   git switch main && git pull && git switch -c release/1.1.0
+   nvm use && npm version 1.1.0 --no-git-tag-version   # package.json and package-lock.json
    ```
 
    Pull requests add their entries under a `### Unreleased` heading at the top of `README.md`'s
    `## Changelog`; that heading now becomes `### 1.1.0`, with every breaking entry marked
-   **Breaking:** and saying what to change. Merge the pull request once CI is green. (The first
+   **Breaking:** and saying what to change. The workflow refuses a version with no such entry, and
+   uses it as the GitHub release's notes. Merge the pull request once CI is green. (The first
    release skips this step: `package.json` already says `1.0.0` and the changelog already has its
    entry.)
 
-4. **Check the package** from the merged `main`:
+3. **Rehearse it** with a dry run, which checks and packs everything and tags, publishes and
+   releases nothing:
 
    ```bash
-   git switch main && git pull && npm ci
-   npm run lint && npm run typecheck && npm test
-   npm pack --dry-run   # only dist/, README.md, LICENSE and package.json; no .tsbuildinfo
+   gh workflow run release --ref main -f version=1.1.0 -f dry_run=true
+   gh run watch "$(gh run list --workflow release --limit 1 --json databaseId --jq '.[0].databaseId')"
    ```
 
-   To run the smoke suite against a real CMS as well, set `QUILLET_SMOKE_URL`,
-   `QUILLET_SMOKE_PROJECT`, `QUILLET_SMOKE_ENV`, `QUILLET_SMOKE_KEY_ID` and
-   `QUILLET_SMOKE_KEY_SECRET` before `npm test`.
+   The `publish` step's log lists the files the tarball would hold: only `dist/`, `README.md`,
+   `LICENSE` and `package.json`.
 
-5. **Tag and push the tag.** The tag is `v` and the version, on the commit that is `main`'s head:
+4. **Release it.** From the Actions tab (**release** → **Run workflow** on `main`, version
+   `1.1.0`), or:
 
    ```bash
-   git tag v1.1.0
-   git push origin v1.1.0
-   gh run watch "$(gh run list --workflow publish --limit 1 --json databaseId --jq '.[0].databaseId')"
+   gh workflow run release --ref main -f version=1.1.0
+   gh run watch "$(gh run list --workflow release --limit 1 --json databaseId --jq '.[0].databaseId')"
    ```
 
-6. **Confirm it landed**, then write the GitHub release from the changelog entry:
+   The version is a confirmation, not a choice: a run whose version differs from `package.json` on
+   `main` stops before doing anything.
+
+5. **Confirm it landed:**
 
    ```bash
    npm view @quillet/sdk version dist-tags
    cd "$(mktemp -d)" && npm init -y >/dev/null && npm install @quillet/sdk@1.1.0 \
      && node -e "import('@quillet/sdk').then((m) => console.log(Object.keys(m).length, 'exports'))"
-   gh release create v1.1.0 --title v1.1.0 --notes "<the changelog entry>"
    ```
 
-   The package page on npmjs.com shows a provenance badge linking to the workflow run.
+   The package page on npmjs.com shows a provenance badge linking to the workflow run, and the
+   GitHub release `v1.1.0` carries the changelog entry.
 
 ## When it goes wrong
 
-- **The workflow failed before `npm publish`** (tag mismatch, a red check): nothing was published.
-  Delete the tag, fix `main`, and tag again:
+- **The run failed before the tag step** (a version mismatch, no changelog entry, a red check):
+  nothing was tagged or published. Fix `main` and run it again.
+- **The run failed after tagging but before publishing** (an expired `NPM_TOKEN`, npm down): run it
+  again from the same `main`. The tag already on that commit is reused, and the release is written
+  once the publish succeeds. If `main` has moved on meanwhile, the run refuses the tag on the older
+  commit; delete it and release again:
 
   ```bash
-  git push --delete origin v1.1.0 && git tag -d v1.1.0
+  git push --delete origin v1.1.0
   ```
 
 - **A broken version was published:** npm never accepts the same version twice, so release a fixed
@@ -102,6 +104,6 @@ carries no provenance.
   Prefer this to `npm unpublish`, which npm allows only briefly and which breaks every lockfile that
   already resolved the version.
 
-- **Prereleases:** the workflow publishes to the `latest` dist-tag, so tag only final versions.
+- **Prereleases:** the workflow publishes to the `latest` dist-tag, so release only final versions.
   Trying a build before release means installing the branch from git, which runs the build on
   install: `npm install git+ssh://git@github.com/quilletcms/quillet-js.git#<branch>`.

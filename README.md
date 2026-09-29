@@ -269,7 +269,8 @@ npm run lint && npm run typecheck && npm run build
 npm run api:sync -- ../quillet-cms/openapi.json   # refresh the wire types from the CMS
 ```
 
-Releases are cut by tagging `main`; [RELEASING.md](RELEASING.md) has the steps.
+Releases are cut by running the **release** workflow on `main`; [RELEASING.md](RELEASING.md) has
+the steps.
 
 ## Changelog
 
