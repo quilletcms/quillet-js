@@ -5,15 +5,7 @@ type Schemas = components['schemas']
 /** Wire types, under the names a user of this package reads. */
 export type InlinedAsset = Schemas['InlinedAsset']
 export type AssetVariants = Schemas['AssetVariants']
-/**
- * `preview` is typed here, by hand, ahead of the wire: the CMS's draft-preview
- * delivery task (quillet-cms delivery spec §6) has not yet landed in the
- * `openapi.json` this SDK syncs against, so `Schemas['ResolvedMeta']` does not
- * carry it. Once that task lands and `npm run api:sync` is run again, the
- * generated type will carry `preview?: true` itself and this intersection
- * becomes redundant — safe to drop, not required to.
- */
-export type ResolvedMeta = Schemas['ResolvedMeta'] & { preview?: true }
+export type ResolvedMeta = Schemas['ResolvedMeta']
 export type ResolvedDocument = Schemas['ResolvedDocument']
 export type Listing = Schemas['DeliveryListing']
 export type ListingItem = Schemas['DeliveryItem']
@@ -50,15 +42,7 @@ export interface FolderNode {
   children: FolderNode[]
 }
 
-/**
- * Search's three shapes, hand-written ahead of the wire.
- *
- * The same note `ResolvedMeta['preview']` carries: the CMS's delivery search
- * task has not yet landed in the `openapi.json` this package syncs against, so
- * `Schemas['SearchHit']` does not exist. Once it has and `npm run api:sync`
- * has been run again, these become `Schemas['SearchHit']` and
- * `Schemas['SearchResult']` — safe to swap, not required to.
- */
+/** Search's query: hand-written, since the schema describes answers rather than parameters. */
 export interface SearchOptions {
   locale?: string
   /** A slash-terminated folder path; only documents under it. */
@@ -71,32 +55,15 @@ export interface SearchOptions {
   offset?: number
 }
 
-export interface SearchHit {
-  key: string
-  title: string
-  /** Null on a hit about the page as a whole — and `anchor` is null with it. */
-  heading: string | null
-  /** The fragment to append to the page's URL, or null. */
-  anchor: string | null
-  /** Plain text. Mark the terms yourself; only you know how your page tokenises. */
-  snippet: string
-  /** Comparable within one answer and meaningless across two. */
-  score: number
-  locale: string
-  /** Set when the hit came from the project's default locale instead. */
-  fallbackLocale?: string
-}
-
-export interface SearchResult {
-  hits: SearchHit[]
-  /**
-   * The size of the 200-entry window per locale, not of the whole match set.
-   * It may exceed 200 where a fallback locale was merged in; paging still
-   * stops at 200.
-   */
-  total: number
-  _meta: { q: string; locale: string; limit: number; offset: number }
-}
+/**
+ * One place a page answers the question. `heading` and `anchor` are null
+ * together, on a hit about the page as a whole; `snippet` is plain text, to be
+ * marked by the site, which alone knows how its page tokenises; `score` is
+ * comparable within one answer and meaningless across two.
+ */
+export type SearchHit = Schemas['SearchHit']
+/** `total` is the size of a 200-entry window per locale, not of the whole match set. */
+export type SearchResult = Schemas['SearchResult']
 
 /**
  * An asset reference as a Markdown body writes it: the asset's id, and the

@@ -2,7 +2,7 @@
 
 The read client for [Quillet](https://github.com/quilletcms/quillet-cms)'s delivery API. It fetches
 published content, keeps private files behind your own server, renders `{{ variables }}` and
-Markdown, and generates TypeScript types for your schemas. Node 22+ and Next.js 15+ (App Router).
+Markdown, and generates TypeScript types for your schemas. Node 22.12+ and Next.js 15+ (App Router).
 
 ```bash
 npm install @quillet/sdk
@@ -271,23 +271,22 @@ npm run api:sync -- ../quillet-cms/openapi.json   # refresh the wire types from 
 
 ## Changelog
 
-### Unreleased
+### 0.1.0
 
-- `renderMarkdown` gained `resolveAssetUrl`, which rewrites the origin-less
-  `/d/v1/<slug>/assets/<id>` references a Markdown body now carries into URLs your pages can
-  render. `q.assets.resolveMarkdownUrl` is the resolver built from your `assets` configuration —
-  `proxyPublic` decides between your proxy path and the CMS's own — and `q.renderMarkdown` is
-  `renderMarkdown` with it filled in. Without a resolver the output is unchanged.
-- `q.search(q, options)` reads the delivery API's search route, cached like a listing and tagged
-  `quillet:search:<project>/<env>`. `renderMarkdown` gained `headingIds`, which renders the anchors
-  those hits point at, and `headingSlug` / `headingSlugs` are exported for a site that writes its
-  own HTML. `headingIds` is **off by default**, so no page any existing consumer renders moves.
-- **Breaking:** `FolderNode.path` no longer ends in a slash. `tree('docs/')` answers `docs` where
-  it used to answer `docs/`, and the root of a whole environment is `''`. The wire types `Listing`,
-  `Folder` and `Listing.prefix` are unchanged and stay slash-terminated.
-- `tree()` returns the whole subtree by default, following a folder at the listing's depth limit
-  with a further listing, where it used to return one level unless given a `depth`.
-- `get`, `list`, `tree` and `walk` gain a `preview` token (quillet-cms delivery spec §6): the
-  request carries `preview=<token>`, the read is never cached in either direction, and the Next
-  adapter answers it `no-store` with no tags, exactly as a pinned `at=` read. `Document._meta`
-  gains `preview?: true`.
+The first release.
+
+- `quillet()` (`@quillet/sdk/node`) and `quilletNext()` (`@quillet/sdk/next`) build a client from
+  `.quilletrc` or `quillet.config.{js,mjs,ts}` and the environment; `createClient()` takes a
+  resolved configuration and reads nothing else. Keys come only from the environment.
+- `get`, `list`, `walk` and `tree` read published content: `walk` and `tree` cover a prefix's whole
+  subtree unless given a `depth`, and a `FolderNode.path` carries no trailing slash. Each takes a
+  `preview` token to read drafts, never cached; `_meta.publishedAt` is null for a document that
+  has never published.
+- `search` reads the delivery API's search route, and `renderMarkdown`'s `headingIds` renders the
+  anchors its hits point at.
+- Private files stay behind the site: `createAssetHandler`, `nodeAssetListener` and Next's
+  `assetRoute` stream them with the delivery key, and `assets.mode` decides what `asset.url` is.
+- `renderMarkdown` renders `{{ variables }}` and sanitized GFM; `resolveAssetUrl` (and
+  `q.renderMarkdown`, which fills it in) rewrites the asset paths a Markdown body carries.
+- Next's data cache caches reads, tagged for `revalidateTag`; `quillet-sdk types` generates
+  TypeScript types for the project's schemas.
