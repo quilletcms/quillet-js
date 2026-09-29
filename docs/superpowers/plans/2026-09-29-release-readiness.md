@@ -21,10 +21,7 @@
 - **Out of scope:** request timeouts, retrying network errors and 502/504, the Next adapter's Edge/file-tracing documentation, npm scope and publishing credentials. Those are a separate change.
 - **No hand-maintained duplicate of a generated wire type** (the house rule `src/core/types.ts` already states). `SearchOptions` stays hand-written: it describes query parameters, not a schema.
 - **Verification per task:** `npm run lint && npm run typecheck && npm test && npm run build`, all green.
-- **Commits:** conventional prefix, imperative subject, one per task, ending with the trailer:
-  ```
-  Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>
-  ```
+- **Commits:** conventional prefix, imperative subject, one per task.
 - **Comments** explain a decision, not what the code does, in the prose voice of the surrounding comments.
 
 ---
@@ -115,9 +112,7 @@ git commit -m "build: clear dist before every build, so a clean checkout always 
 
 An incremental build kept its build info outside dist/, so with dist/ deleted
 tsc answered up to date and wrote nothing — a local publish after a clean
-would have shipped no code.
-
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
+would have shipped no code."
 ```
 
 ---
@@ -231,9 +226,7 @@ git commit -m "fix(types): sync the wire types, so publishedAt may be null
 
 A draft read in preview has never published, and the CMS now says so. Search
 and ResolvedMeta.preview have landed in the schema too, so the hand-written
-copies become the generated types.
-
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
+copies become the generated types."
 ```
 
 ---
@@ -281,9 +274,7 @@ git add README.md
 git commit -m "docs: describe 0.1.0 as the first release
 
 Nothing has been published, so no entry can be breaking and none can be
-relative to an earlier version.
-
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
+relative to an earlier version."
 ```
 
 ---

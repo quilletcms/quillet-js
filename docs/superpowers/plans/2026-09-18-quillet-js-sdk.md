@@ -19,7 +19,7 @@
 - The secret never appears in a URL, a log line or an error message (spec §4.2).
 - Prettier: `semi: false`, `singleQuote: true`, `printWidth: 100`, `trailingComma: 'all'`. Run `npm run lint` before every commit.
 - Test runner: Vitest; every test file lives under `test/` mirroring `src/`, named `*.test.ts`. Tests never hit the network: `fetch` is injected.
-- Commit messages: `type(scope): sentence`, lower case, no period, ending with `Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>`.
+- Commit messages: `type(scope): sentence`, lower case, no period.
 - Branches: `feat/sdk` is the base. Lanes are `feat/sdk-client`, `feat/sdk-proxy`, `feat/sdk-text`, `feat/sdk-config`, each branched from `feat/sdk` after Task 1 is merged there, each in its own worktree. Lanes do not edit `src/core/index.ts`, `src/node/index.ts`, `package.json` or `README.md`; Task 6 owns those.
 
 ## Execution shape
@@ -855,9 +855,7 @@ Expected: all pass. If Prettier complains, run `npm run format` and re-run.
 
 ```bash
 git add -A
-git commit -m "chore: scaffold the package with wire types, errors and body helpers
-
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
+git commit -m "chore: scaffold the package with wire types, errors and body helpers"
 ```
 
 Then create the four lane branches and worktrees from this commit:
@@ -974,7 +972,7 @@ export function assertPrefix(prefix: string): void {
 }
 ```
 
-- [ ] **Step 4: Run it** — Expected: PASS. Commit: `git add -A && git commit -m "feat(core): validate document keys and prefixes" -m "Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"`
+- [ ] **Step 4: Run it** — Expected: PASS. Commit: `git add -A && git commit -m "feat(core): validate document keys and prefixes"`
 
 - [ ] **Step 5: Cache — failing test**
 
@@ -1818,9 +1816,7 @@ export function createClient(config: QuilletConfig, deps: ClientDependencies = {
 
 ```bash
 git add -A
-git commit -m "feat(core): read documents and listings with an etag cache, walk and tree
-
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
+git commit -m "feat(core): read documents and listings with an etag cache, walk and tree"
 ```
 
 Lane A is done. Hand back for review.
@@ -2203,9 +2199,7 @@ export function nodeAssetListener(
 
 ```bash
 git add -A
-git commit -m "feat(node): serve the asset proxy as an http listener
-
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
+git commit -m "feat(node): serve the asset proxy as an http listener"
 ```
 
 Lane B is done. Hand back for review.
@@ -2460,9 +2454,7 @@ export async function renderMarkdown(markdown: string, options: MarkdownOptions 
 
 ```bash
 git add -A
-git commit -m "feat(core): render markdown with the dashboard's remark pipeline
-
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
+git commit -m "feat(core): render markdown with the dashboard's remark pipeline"
 ```
 
 Lane C is done. Hand back for review.
@@ -3090,9 +3082,7 @@ Expected: tests pass; the last two lines are the usage sentence and `exit 1`. (`
 
 ```bash
 git add -A
-git commit -m "feat(node): add the quillet-sdk types command
-
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
+git commit -m "feat(node): add the quillet-sdk types command"
 ```
 
 Lane D is done. Hand back for review.
@@ -3738,9 +3728,7 @@ Run: `npx vitest run && npm run lint && npm run typecheck && npm run build` — 
 
 ```bash
 git add -A
-git commit -m "docs: quickstart, and ci that lints, tests, builds and publishes on tag
-
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
+git commit -m "docs: quickstart, and ci that lints, tests, builds and publishes on tag"
 ```
 
 Then open the pull request from `feat/sdk` to `main` in `quilletcms/quillet-js`.

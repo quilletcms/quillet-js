@@ -14,7 +14,7 @@
 
 - Work in `/Users/iegorkozakov/projects/Quillet/quillet-js-review-fixes` on branch `feat/review-fixes`. Never `cd` to the main checkout.
 - Run one test file while iterating: `npx vitest run test/<path>.test.ts`. Run `npm test`, `npm run typecheck` and `npm run lint` before the final commit. `npm run format` fixes prettier complaints.
-- One commit per task, message in the repo's style (`fix(node): …`, imperative, lower case after the scope). End every commit message with `Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>`.
+- One commit per task, message in the repo's style (`fix(node): …`, imperative, lower case after the scope).
 - Never `git stash`. Never touch `main`.
 - Comments explain a decision, not what the code does; match the voice of the surrounding comments.
 
@@ -171,9 +171,7 @@ The listener built a Fetch Request before its promise chain began, so a
 TRACE (which Node accepts and the Request constructor refuses) or an
 unparseable Host was an uncaught exception that ended the process. The
 method is checked first, the request is built under a fixed origin, and
-a construction failure is a 400.
-
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
+a construction failure is a 400."
 ```
 
 ---
@@ -244,9 +242,7 @@ git commit -m "fix(core): accept _singletons/ as a listing prefix
 
 Delivery serves and lists the reserved singletons folder and the CMS
 accepts the prefix outright, but the SDK's grammar refused it before any
-request, so list, tree and walk could not enumerate singleton content.
-
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
+request, so list, tree and walk could not enumerate singleton content."
 ```
 
 ---
@@ -390,9 +386,7 @@ git commit -m "fix(core): walk lists a folder at the depth limit in turn
 One listing reaches ten folders down and the CMS allows sixteen, so a
 walk with no depth named silently omitted anything deeper. A folder
 reported at the limit is now listed in turn; an explicit depth still
-stops where it says.
-
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
+stops where it says."
 ```
 
 ---
@@ -411,4 +405,4 @@ Expected: all pass. `npm run format` then re-run lint if prettier complains. If 
 
 - [ ] **Step 2: Write the report**
 
-Write `/private/tmp/claude-501/review-fixes-sdk-report.md` with: the commit list (`git log --oneline main..HEAD`), the test/typecheck/lint output tails, and anything you deviated from in this plan and why.
+Write `$TMPDIR/review-fixes-sdk-report.md` with: the commit list (`git log --oneline main..HEAD`), the test/typecheck/lint output tails, and anything you deviated from in this plan and why.

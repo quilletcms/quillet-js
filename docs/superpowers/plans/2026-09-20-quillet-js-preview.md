@@ -21,12 +21,9 @@
 - **The CMS side is a hard dependency for Task 2's type regeneration only.** `quillet-cms`'s branch `feat/draft-preview` at the time this plan is written carries only the design doc (`docs/superpowers/specs/2026-09-20-quillet-draft-preview-design.md`); its delivery task (§6) has not landed and `openapi.json` does not yet answer `preview` on `ResolvedMeta` or accept the query parameter. Task 1 (the option types, `deliveryUrl`, `read`, `walk`) needs nothing from that file and proceeds regardless — `preview` is a plain `string` option the SDK forwards, not a generated type. Task 2 Step 1 checks whether the CMS's delivery task has landed and regenerated `../quillet-cms/openapi.json` before running `api:sync`; if it has not, **stop** and say so rather than inventing the field by hand.
 - **No hand-maintained duplicate of a generated wire type.** `ResolvedMeta.preview` is never declared in `src/core/types.ts`; it is read off whatever `src/api/schema.ts` says after `npm run api:sync`.
 - **Verification per task:** `npm test`, `npm run lint`, `npm run typecheck`, `npm run build` — all after `source ~/.nvm/nvm.sh && nvm use 26`, all from `~/projects/Quillet/quillet-js`.
-- **Commits:** conventional prefix, imperative subject, one commit per task. Every commit message ends with the trailer:
-  ```
-  Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>
-  ```
+- **Commits:** conventional prefix, imperative subject, one commit per task.
 - **Comments** explain a decision, not what the code does, and match the voice of the surrounding comments (this codebase writes prose comments, not terse ones).
-- **Install check (Task 3):** a scratch directory under `/private/tmp/claude-501/-Users-iegorkozakov-orca-workspaces-quillet-docs-main/d97393bb-44d6-4aa8-8229-7d649b48322c/scratchpad/`, installing over **SSH, never HTTPS** — `npm install git+ssh://git@github.com/quilletcms/quillet-js.git#feat/preview`, not the bare `github:` shorthand, which does not guarantee the SSH transport this house uses for a private-style checkout.
+- **Install check (Task 3):** a scratch directory under `$TMPDIR/`, installing over **SSH, never HTTPS** — `npm install git+ssh://git@github.com/quilletcms/quillet-js.git#feat/preview`, not the bare `github:` shorthand, which does not guarantee the SSH transport this house uses for a private-style checkout.
 - **PR and merge:** `gh pr create` once green; `gh pr merge --squash --delete-branch` once the PR's checks are green and the install check has passed — the user has standing authorization to merge once verified.
 
 ## File Structure
@@ -220,8 +217,6 @@ feat(core): thread a preview token through get, list and walk
 A preview read carries preview=<token> on the wire, is never cached in
 either direction, and walk passes the token to every listing and read
 it makes — the SDK's whole share of the draft-preview delivery contract.
-
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>
 EOF
 )"
 ```
@@ -319,8 +314,6 @@ Regenerate the wire types from the CMS's draft-preview delivery
 contract, so Document._meta.preview is typed rather than assumed, and
 extend withNextCache's no-store branch to a preview query parameter
 exactly as it already covers at=.
-
-Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>
 EOF
 )"
 ```
@@ -390,8 +383,8 @@ npm run build
 ```bash
 source ~/.nvm/nvm.sh && nvm use 26
 git push -u origin feat/preview
-mkdir -p /private/tmp/claude-501/-Users-iegorkozakov-orca-workspaces-quillet-docs-main/d97393bb-44d6-4aa8-8229-7d649b48322c/scratchpad/preview-install-check
-cd /private/tmp/claude-501/-Users-iegorkozakov-orca-workspaces-quillet-docs-main/d97393bb-44d6-4aa8-8229-7d649b48322c/scratchpad/preview-install-check
+mkdir -p $TMPDIR/preview-install-check
+cd $TMPDIR/preview-install-check
 npm init -y
 npm install git+ssh://git@github.com/quilletcms/quillet-js.git#feat/preview
 cat > verify.mjs <<'EOF'
@@ -427,8 +420,6 @@ gh pr create --title "feat: preview drafts through get, list, tree and walk" --b
 - [x] `npm run typecheck`
 - [x] `npm run build`
 - [x] Install check over SSH in a scratch directory: `npm install git+ssh://git@github.com/quilletcms/quillet-js.git#feat/preview`, then a smoke import of `@quillet/sdk/node` and `@quillet/sdk/next`
-
-🤖 Generated with [Claude Code](https://claude.com/claude-code)
 EOF
 )"
 ```
