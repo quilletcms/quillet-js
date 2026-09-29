@@ -38,19 +38,19 @@ carries no provenance.
    npm run api:sync -- ../quillet-cms/openapi.json
    ```
 
-3. **Bump the version and write the changelog**, on a branch, through a pull request. Semver, read
-   for a `0.x` package: a breaking change bumps the minor, anything else the patch.
+3. **Bump the version and write the changelog**, on a branch, through a pull request. Semver: a
+   breaking change bumps the major, a new feature the minor, a fix the patch.
 
    ```bash
-   git switch -c release/0.2.0
-   npm version 0.2.0 --no-git-tag-version   # package.json and package-lock.json
+   git switch -c release/1.1.0
+   npm version 1.1.0 --no-git-tag-version   # package.json and package-lock.json
    ```
 
    Pull requests add their entries under a `### Unreleased` heading at the top of `README.md`'s
-   `## Changelog`; that heading now becomes `### 0.2.0`, with every breaking entry marked
-   **Breaking:** and saying what to change. Merge the pull request once
-   CI is green. (The first release skips this step: `package.json` already says `0.1.0` and the
-   changelog already has its entry.)
+   `## Changelog`; that heading now becomes `### 1.1.0`, with every breaking entry marked
+   **Breaking:** and saying what to change. Merge the pull request once CI is green. (The first
+   release skips this step: `package.json` already says `1.0.0` and the changelog already has its
+   entry.)
 
 4. **Check the package** from the merged `main`:
 
@@ -67,8 +67,8 @@ carries no provenance.
 5. **Tag and push the tag.** The tag is `v` and the version, on the commit that is `main`'s head:
 
    ```bash
-   git tag v0.2.0
-   git push origin v0.2.0
+   git tag v1.1.0
+   git push origin v1.1.0
    gh run watch "$(gh run list --workflow publish --limit 1 --json databaseId --jq '.[0].databaseId')"
    ```
 
@@ -76,9 +76,9 @@ carries no provenance.
 
    ```bash
    npm view @quillet/sdk version dist-tags
-   cd "$(mktemp -d)" && npm init -y >/dev/null && npm install @quillet/sdk@0.2.0 \
+   cd "$(mktemp -d)" && npm init -y >/dev/null && npm install @quillet/sdk@1.1.0 \
      && node -e "import('@quillet/sdk').then((m) => console.log(Object.keys(m).length, 'exports'))"
-   gh release create v0.2.0 --title v0.2.0 --notes "<the changelog entry>"
+   gh release create v1.1.0 --title v1.1.0 --notes "<the changelog entry>"
    ```
 
    The package page on npmjs.com shows a provenance badge linking to the workflow run.
@@ -89,14 +89,14 @@ carries no provenance.
   Delete the tag, fix `main`, and tag again:
 
   ```bash
-  git push --delete origin v0.2.0 && git tag -d v0.2.0
+  git push --delete origin v1.1.0 && git tag -d v1.1.0
   ```
 
 - **A broken version was published:** npm never accepts the same version twice, so release a fixed
-  patch (`0.2.1`) the usual way, then warn anyone still on the broken one:
+  patch (`1.1.1`) the usual way, then warn anyone still on the broken one:
 
   ```bash
-  npm deprecate @quillet/sdk@0.2.0 "Broken; use 0.2.1"
+  npm deprecate @quillet/sdk@1.1.0 "Broken; use 1.1.1"
   ```
 
   Prefer this to `npm unpublish`, which npm allows only briefly and which breaks every lockfile that

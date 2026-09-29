@@ -273,7 +273,7 @@ Releases are cut by tagging `main`; [RELEASING.md](RELEASING.md) has the steps.
 
 ## Changelog
 
-### 0.1.0
+### 1.0.0
 
 The first release.
 
