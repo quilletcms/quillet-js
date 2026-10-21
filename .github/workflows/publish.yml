@@ -1,15 +1,34 @@
 name: publish
+# Publishes the tag it is given to npm, and only when asked: the release workflow calls
+# it with the tag it has just made, and it can be run by hand for a tag that exists
+# already — to retry a publish that failed, say. Pushing a tag publishes nothing.
 on:
-  push:
-    tags: ['v*']
+  workflow_call:
+    inputs:
+      tag:
+        description: the tag to publish, such as v0.1.0
+        type: string
+        required: true
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: the tag to publish, such as v0.1.0
+        type: string
+        required: true
 permissions:
   contents: read
   id-token: write
 jobs:
   publish:
     runs-on: ubuntu-latest
+    # The npm environment holds NPM_TOKEN and admits only runs from main.
+    environment: npm
+    env:
+      TAG: ${{ inputs.tag }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ inputs.tag }}
       - uses: actions/setup-node@v4
         with:
           node-version-file: .nvmrc
@@ -19,12 +38,13 @@ jobs:
       - name: tag matches package.json version
         run: >
           node -e 'const v=JSON.parse(require("node:fs").readFileSync("package.json","utf8")).version,
-          t=process.env.GITHUB_REF_NAME.replace(/^v/,"");
+          t=process.env.TAG.replace(/^v/,"");
           if (v!==t) { console.error(`tag ${t} does not match package.json version ${v}`); process.exit(1) }'
       - run: npm run lint
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
-      - run: npm publish --provenance --access public
+      # npm signs provenance only for a public repository; a private one is refused it.
+      - run: npm publish --access public ${{ github.event.repository.private && ' ' || '--provenance' }}
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
