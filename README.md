@@ -1,11 +1,11 @@
-# @quillet/sdk
+# @quilletcms/sdk
 
 The read client for [Quillet](https://github.com/quilletcms/quillet-cms)'s delivery API. It fetches
 published content, keeps private files behind your own server, renders `{{ variables }}` and
 Markdown, and generates TypeScript types for your schemas. Node 22.12+ and Next.js 15+ (App Router).
 
 ```bash
-npm install @quillet/sdk
+npm install @quilletcms/sdk
 ```
 
 ## Configure
@@ -42,7 +42,7 @@ The Quillet CLI shares this same `.quilletrc` file, storing its own settings und
 ## Read
 
 ```ts
-import { quillet } from '@quillet/sdk/node'
+import { quillet } from '@quilletcms/sdk/node'
 
 const q = quillet()
 const hero = await q.get<Hero>('landing/hero', { locale: 'de-DE', vars: { user_name: 'Iegor' } })
@@ -125,7 +125,7 @@ you mount the proxy there:
 
 ```ts
 // Next.js: app/media/[id]/route.ts
-import { assetRoute } from '@quillet/sdk/next'
+import { assetRoute } from '@quilletcms/sdk/next'
 import { q } from '@/lib/quillet'
 export const { GET, HEAD } = assetRoute(q)
 
@@ -159,7 +159,7 @@ that works there. Public files proxy fine on any release.
 ## Variables and Markdown
 
 ```ts
-import { headingSlug, headingSlugs, interpolate, renderMarkdown } from '@quillet/sdk'
+import { headingSlug, headingSlugs, interpolate, renderMarkdown } from '@quilletcms/sdk'
 
 interpolate('hello {{ user_name }}!', { user_name: 'Iegor' }) // hello Iegor!
 await renderMarkdown(doc.content) // HTML, sanitised; { allowHtml: true } keeps raw HTML
@@ -231,7 +231,7 @@ with `content:read`. Runs in `prebuild`; a second run answers a 304 and rewrites
 
 ```ts
 // lib/quillet.ts
-import { quilletNext } from '@quillet/sdk/next'
+import { quilletNext } from '@quilletcms/sdk/next'
 export const q = quilletNext()
 ```
 
@@ -271,11 +271,11 @@ npm run api:sync -- ../quillet-cms/openapi.json   # refresh the wire types from 
 
 ## Changelog
 
-### 0.1.0
+### 1.0.0
 
 The first release.
 
-- `quillet()` (`@quillet/sdk/node`) and `quilletNext()` (`@quillet/sdk/next`) build a client from
+- `quillet()` (`@quilletcms/sdk/node`) and `quilletNext()` (`@quilletcms/sdk/next`) build a client from
   `.quilletrc` or `quillet.config.{js,mjs,ts}` and the environment; `createClient()` takes a
   resolved configuration and reads nothing else. Keys come only from the environment.
 - `get`, `list`, `walk` and `tree` read published content: `walk` and `tree` cover a prefix's whole
