@@ -269,6 +269,24 @@ npm run lint && npm run typecheck && npm run build
 npm run api:sync -- ../quillet-cms/openapi.json   # refresh the wire types from the CMS
 ```
 
+### Releasing
+
+A release is cut from `main` by the `release` workflow, run by hand:
+
+```bash
+gh workflow run release.yml -f bump=patch          # or minor, major
+gh workflow run release.yml -f version=1.0.0       # an exact version, such as the first one
+gh workflow run release.yml -f dry_run=true        # check, build and pack; push nothing
+```
+
+It runs the checks, sets the version in `package.json`, commits it to `main`, tags it `v<version>`,
+publishes that tag to npm and opens a GitHub release with notes from the commits since the last
+tag. It stops before tagging if the tag or the npm version already exists, or if the `NPM_TOKEN`
+secret is not set in the repository's `npm` environment.
+
+Nothing publishes on its own: pushing a tag starts no workflow. To publish a tag that exists
+already, such as one whose publish failed, run `gh workflow run publish.yml -f tag=v1.0.0`.
+
 ## Changelog
 
 ### 1.0.0
