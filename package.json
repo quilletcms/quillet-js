@@ -1,6 +1,6 @@
 {
-  "name": "@quillet/sdk",
-  "version": "0.1.0",
+  "name": "@quilletcms/sdk",
+  "version": "1.0.0",
   "description": "Read client for the Quillet CMS delivery API",
   "license": "MIT",
   "type": "module",
@@ -26,11 +26,12 @@
     }
   },
   "bin": {
-    "quillet-sdk": "./dist/node/cli.js"
+    "quillet-sdk": "dist/node/cli.js"
   },
   "files": [
     "dist",
-    "README.md"
+    "README.md",
+    "LICENSE"
   ],
   "publishConfig": {
     "access": "public"
@@ -45,7 +46,7 @@
     "format": "prettier --write .",
     "api:sync": "node scripts/api-sync.mjs",
     "api:types": "openapi-typescript openapi.json -o src/api/schema.ts",
-    "prepare": "npm run build"
+    "prepack": "npm run build"
   },
   "dependencies": {
     "mdast-util-to-string": "^4.0.0",
