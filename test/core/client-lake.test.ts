@@ -169,7 +169,7 @@ describe('invalidate and lakes', () => {
     expect(calls).toHaveLength(6)
   })
 
-  it('drops the cached lake on its own webhook key, _lakes/<name>', async () => {
+  it('drops the cached lake on the webhook key _lakes/<name> too, as any key does', async () => {
     const { fetch, calls } = fakeFetch(answer)
     const q = createClient(testConfig({ fetch, cache: { ttl: 600 } }))
     await q.lake('checkout-errors')

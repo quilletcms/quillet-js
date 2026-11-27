@@ -111,13 +111,13 @@ A data lake is a named set of copies the CMS serves as one file: `fields` is key
 field names, each value what `get` would answer as `content` for that copy with `refs: 0` — a
 string for `text` and `md`, the merged object for `json` — in the locale asked for, falling back
 field by field to the default. A field is `null` when its copy has nothing published there or in
-the default locale; `_meta.fields[name]` then says `missing: true`. Fields arrive in the order the
-lake stores them.
+the default locale, or does not exist; `_meta.fields[name]` then says `missing: true`. Fields
+arrive in the order the lake stores them.
 
-Options are `locale` (the configured one by default), `vars` and `missing`, which apply to every
-string of every field as they do in `get`. There is no `at`, `preview` or `refs`: the API refuses
-the first two and follows no references inside a copy. The name is one key segment, checked before
-any request.
+Options are `locale` (the configured one by default), `vars` and `missing`. The last two apply to
+every string of every field as they do in `get`. There is no `at`, `preview` or `refs`: the API
+refuses the first two and follows no references inside a copy. The name is one key segment, checked
+before any request.
 
 A read is cached like a document, under its URL, with the same ETag revalidation and retries.
 `q.invalidate(key)` drops every cached lake as well as `key`, since any copy may sit in any lake.
@@ -271,8 +271,8 @@ export const q = quilletNext()
 ```
 
 Every read is tagged `quillet`, `quillet:<project>/<env>` and `quillet:<key>` (or
-`quillet:list:<prefix>`, or `quillet:search:<project>/<env>`, or — a lake read carries both —
-`quillet:lake:<name>` and `quillet:lakes:<project>/<env>`), so `revalidateTag('quillet:docs/intro')`
+`quillet:list:<prefix>`, or `quillet:search:<project>/<env>`, or `quillet:lake:<name>` and
+`quillet:lakes:<project>/<env>`, both on a lake read), so `revalidateTag('quillet:docs/intro')`
 refreshes one page and `revalidateTag('quillet')` everything. Every search shares one tag rather
 than having one per query string: the queries are unbounded and a site cannot enumerate them to
 revalidate, while what invalidates all of them is the same event — call
