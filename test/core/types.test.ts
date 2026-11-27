@@ -1,5 +1,12 @@
 import { describe, expectTypeOf, it } from 'vitest'
-import type { Document, ListingItem, SearchHit, SearchResult } from '../../src/core/index.js'
+import type {
+  Document,
+  Lake,
+  LakeFieldMeta,
+  ListingItem,
+  SearchHit,
+  SearchResult,
+} from '../../src/core/index.js'
 
 // Checked by `npm run typecheck`, which includes test/: these pin what a site's
 // code is allowed to assume about the wire, not what a request answers.
@@ -17,5 +24,15 @@ describe('wire types', () => {
     expectTypeOf<SearchResult['hits']>().toEqualTypeOf<SearchHit[]>()
     expectTypeOf<SearchHit['anchor']>().toEqualTypeOf<string | null>()
     expectTypeOf<SearchHit['fallbackLocale']>().toEqualTypeOf<string | undefined>()
+  })
+
+  it('a lake answers its fields as the caller types them, with per-field meta', () => {
+    expectTypeOf<Lake['fields']>().toEqualTypeOf<Record<string, unknown>>()
+    expectTypeOf<Lake<{ done: string | null }>['fields']['done']>().toEqualTypeOf<string | null>()
+    expectTypeOf<Lake['name']>().toEqualTypeOf<string>()
+    expectTypeOf<Lake['locale']>().toEqualTypeOf<string>()
+    expectTypeOf<Lake['_meta']['version']>().toEqualTypeOf<number>()
+    expectTypeOf<Lake['_meta']['fields'][string]>().toEqualTypeOf<LakeFieldMeta>()
+    expectTypeOf<LakeFieldMeta['key']>().toEqualTypeOf<string>()
   })
 })

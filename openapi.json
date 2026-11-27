@@ -1,6 +1,67 @@
 {
   "openapi": "3.0.0",
   "paths": {
+    "/api/v1/about": {
+      "get": {
+        "description": "The package version this installation runs — the one a release tags the image with — and the commit it was built from, when the build recorded one in `BUILD_REVISION`. `revision` is `null` for a checkout running from source.",
+        "operationId": "about.get",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "The version and, when known, the revision.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AboutView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No credential was sent, or the one that was is not recognised.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The credential is real but is not allowed to do this.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Something went wrong on our side.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Internal"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "basic": []
+          }
+        ],
+        "summary": "Which build this is",
+        "tags": [
+          "about"
+        ]
+      }
+    },
     "/api/v1/auth/github": {
       "get": {
         "description": "Sets a short-lived state cookie and redirects the browser to GitHub. `redirect` is the dashboard path to land on afterwards; anything that is not a same-site path becomes `/`. 404 while `AUTH_GITHUB=off`.",
@@ -77,7 +138,7 @@
     },
     "/api/v1/auth/github/callback": {
       "get": {
-        "description": "Where GitHub sends the browser back. Checks the state, exchanges the code, reads the verified email and the organisation memberships, and either sets the session cookie and redirects to the requested path, or redirects to `/login?error=<code>&provider=github`. The codes are `oauth_state`, `oauth_denied`, `oauth_no_email`, `oauth_not_member` and `oauth_failed`.",
+        "description": "Where GitHub sends the browser back. Checks the state, exchanges the code, reads the verified email and the organisation memberships, and either sets the session cookie and redirects to the requested path, or redirects to `/login?error=<code>&provider=github`. The codes are `oauth_state`, `oauth_denied`, `oauth_no_email`, `oauth_not_member`, `oauth_no_account` (no account yet while `AUTH_REGISTRATION=closed`) and `oauth_failed`.",
         "operationId": "auth.githubCallback",
         "parameters": [
           {
@@ -246,7 +307,7 @@
     },
     "/api/v1/auth/google/callback": {
       "get": {
-        "description": "Where Google sends the browser back. Checks the state, exchanges the code, reads the verified email and the Workspace domain, and either sets the session cookie and redirects to the requested path, or redirects to `/login?error=<code>&provider=google`. The codes are `oauth_state`, `oauth_denied`, `oauth_no_email`, `oauth_not_member` and `oauth_failed`.",
+        "description": "Where Google sends the browser back. Checks the state, exchanges the code, reads the verified email and the Workspace domain, and either sets the session cookie and redirects to the requested path, or redirects to `/login?error=<code>&provider=google`. The codes are `oauth_state`, `oauth_denied`, `oauth_no_email`, `oauth_not_member`, `oauth_no_account` (no account yet while `AUTH_REGISTRATION=closed`) and `oauth_failed`.",
         "operationId": "auth.googleCallback",
         "parameters": [
           {
@@ -552,7 +613,8 @@
         "summary": "Who this credential is",
         "tags": [
           "auth"
-        ]
+        ],
+        "x-connected-app": true
       }
     },
     "/api/v1/auth/options": {
@@ -588,9 +650,112 @@
         ]
       }
     },
+    "/api/v1/auth/password": {
+      "post": {
+        "description": "Verifies the current password and stores the new one, which is held to the same rule as registration. A wrong or missing current password is a 422 on `currentPassword`. An account that signs in with GitHub or Google and has no password yet (`hasPassword` on `auth.me` is false) sets its first one without a current password, and can then sign in with its email as well; a `currentPassword` sent anyway is ignored. Session only: a personal access token or an API key is refused, so a leaked credential cannot make itself permanent. Rate limited per address, like `login`.",
+        "operationId": "auth.changePassword",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "currentPassword": {
+                    "type": "string"
+                  },
+                  "newPassword": {
+                    "type": "string",
+                    "minLength": 12
+                  }
+                },
+                "required": [
+                  "newPassword"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "The password is changed, or set. This session stays signed in."
+          },
+          "401": {
+            "description": "No credential was sent, or the one that was is not recognised.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The credential is real but is not allowed to do this.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The request was understood and refused, field by field.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests in the current window.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimited"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Something went wrong on our side.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Internal"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The rate limit counter is unreachable. Retry shortly.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServiceUnavailable"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Change your password",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
     "/api/v1/auth/register": {
       "post": {
-        "description": "Rate limited per address. Registering does not sign you in: call `login` next. Answers 403 while `AUTH_REGISTRATION=closed`.",
+        "description": "Rate limited per address. Registering does not sign you in: call `login` next. Answers 404 while `AUTH_REGISTRATION=closed`, as if the route did not exist.",
         "operationId": "auth.register",
         "parameters": [],
         "requestBody": {
@@ -634,8 +799,8 @@
               }
             }
           },
-          "403": {
-            "description": "The credential is real but is not allowed to do this.",
+          "404": {
+            "description": "No such resource, or none this credential is allowed to know about. On the public bytes route there is no credential at all, so it is also the answer to an id that is not one, to an asset in another project and to a project that does not exist — one answer, because telling them apart would tell a stranger which ids are worth guessing. It carries `Cache-Control: no-store`, so a miss is never the copy a CDN keeps.",
             "content": {
               "application/json": {
                 "schema": {
@@ -752,7 +917,7 @@
         ]
       },
       "post": {
-        "description": "Session only, and the only response that ever carries the secret. The token authenticates as you, over HTTP basic as `tokenId:secret`, with every right you have in every project — for as long as it lives, which is why an expiry is worth choosing. It cannot mint further tokens.",
+        "description": "Session only, and the only response that ever carries the secret. The token authenticates as you, over HTTP basic as `tokenId:secret`, with every right you have in every project — for as long as it lives, which is why an expiry is worth choosing. It cannot mint further tokens. `app` is free text naming the app the token is for when it is minted as a connected app; left out, it is a token for a terminal. `scopes` limits the token to those scopes, still within your own role in each project; left out, the token may do everything you may.",
         "operationId": "auth.createToken",
         "parameters": [],
         "requestBody": {
@@ -775,6 +940,26 @@
                       "90d",
                       "365d"
                     ]
+                  },
+                  "app": {
+                    "nullable": true,
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64
+                  },
+                  "scopes": {
+                    "nullable": true,
+                    "minItems": 1,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "content:read",
+                        "content:write",
+                        "content:publish",
+                        "assets:private"
+                      ]
+                    }
                   }
                 },
                 "required": [
@@ -919,6 +1104,88 @@
         ]
       }
     },
+    "/api/v1/auth/tokens/{id}/remove": {
+      "post": {
+        "description": "Session only. Deletes the row of a token that has already been revoked, so it leaves the list for good; a token that still works is refused with `not_revoked` — revoke it first. Nothing else changes: the token was already answering 401. Somebody else’s token is a 404, exactly as an id that never existed is.",
+        "operationId": "auth.removeToken",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "description": "The token’s id, as `GET /auth/tokens` reports it — never its `tokenId`.",
+            "schema": {
+              "type": "string",
+              "example": "66f1c0b8a1b2c3d4e5f60718"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The token is gone from the list."
+          },
+          "401": {
+            "description": "No credential was sent, or the one that was is not recognised.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The credential is real but is not allowed to do this.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such resource, or none this credential is allowed to know about. On the public bytes route there is no credential at all, so it is also the answer to an id that is not one, to an asset in another project and to a project that does not exist — one answer, because telling them apart would tell a stranger which ids are worth guessing. It carries `Cache-Control: no-store`, so a miss is never the copy a CDN keeps.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The credential has not been revoked. Revoke it first, then remove it.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotRevoked"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Something went wrong on our side.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Internal"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Remove a revoked personal access token",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
     "/api/v1/locales": {
       "get": {
         "description": "Every locale `POST /projects` and `PATCH /projects/{project}` accept in `locales` and `defaultLocale`, alphabetised by tag, with an English name, the language’s own name for itself and its writing direction. Any session or key may read it. The list is compiled into the API and changes only with a release, so the answer is cached for an hour and a client holding the `ETag` spends a 304 to learn nothing has changed.",
@@ -1008,6 +1275,575 @@
         "summary": "List the locales a project may use",
         "tags": [
           "locales"
+        ],
+        "x-connected-app": true
+      }
+    },
+    "/api/v1/oauth/authorize": {
+      "get": {
+        "description": "Session only: what the dashboard’s approval page calls with the query an MCP client sent it. Validates the client, the redirect URI (matched exactly against registration), PKCE (`S256` only) and the `resource`, and answers what to show: the client’s name — attacker-chosen, so text only — beside the host its codes go to, the scopes to pre-tick, and the lifetimes on offer. A request that fails is a 422 per field and is never redirected.",
+        "operationId": "oauth.authorizeRequest",
+        "parameters": [
+          {
+            "name": "client_id",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          {
+            "name": "redirect_uri",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          {
+            "name": "response_type",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "code"
+              ]
+            }
+          },
+          {
+            "name": "state",
+            "required": false,
+            "in": "query",
+            "description": "Passed back untouched on the redirect.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "code_challenge",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{43}$"
+            }
+          },
+          {
+            "name": "code_challenge_method",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "S256"
+              ]
+            }
+          },
+          {
+            "name": "scope",
+            "required": false,
+            "in": "query",
+            "description": "Space-separated, from read, write, publish. Names this server does not know are ignored; nothing left means read.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "resource",
+            "required": false,
+            "in": "query",
+            "description": "The MCP endpoint the token is for (RFC 8707): `${BASE_URL}/mcp` or one listed in `MCP_RESOURCE_URLS`.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The request is valid; this is what the approval page shows.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthorizeRequestView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No credential was sent, or the one that was is not recognised.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The request was understood and refused, field by field.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Something went wrong on our side.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Internal"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Check an authorization request",
+        "tags": [
+          "oauth"
+        ]
+      },
+      "post": {
+        "description": "Session only. The authorization request’s parameters again, with the `scopes` the person left ticked (at least one) and the lifetime they chose. Re-validates everything `oauth.authorizeRequest` does and answers the registered redirect URI with a one-time `code`, valid for 120 seconds, and the client’s `state`. Nothing is minted until the client redeems the code with its PKCE verifier.",
+        "operationId": "oauth.approve",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "client_id": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "redirect_uri": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "response_type": {
+                    "type": "string",
+                    "enum": [
+                      "code"
+                    ]
+                  },
+                  "state": {
+                    "description": "Passed back untouched on the redirect.",
+                    "type": "string"
+                  },
+                  "code_challenge": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9_-]{43}$"
+                  },
+                  "code_challenge_method": {
+                    "type": "string",
+                    "enum": [
+                      "S256"
+                    ]
+                  },
+                  "scope": {
+                    "description": "Space-separated, from read, write, publish. Names this server does not know are ignored; nothing left means read.",
+                    "type": "string"
+                  },
+                  "resource": {
+                    "description": "The MCP endpoint the token is for (RFC 8707): `${BASE_URL}/mcp` or one listed in `MCP_RESOURCE_URLS`.",
+                    "type": "string"
+                  },
+                  "scopes": {
+                    "minItems": 1,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "read",
+                        "write",
+                        "publish"
+                      ]
+                    }
+                  },
+                  "expiresIn": {
+                    "type": "string",
+                    "enum": [
+                      "30d",
+                      "90d",
+                      "365d"
+                    ],
+                    "description": "How long the token lives. An app’s token always expires."
+                  }
+                },
+                "required": [
+                  "client_id",
+                  "redirect_uri",
+                  "response_type",
+                  "code_challenge",
+                  "code_challenge_method",
+                  "scopes",
+                  "expiresIn"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Where to send the browser.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthorizeRedirectView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No credential was sent, or the one that was is not recognised.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The request was understood and refused, field by field.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Something went wrong on our side.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Internal"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Approve an authorization request",
+        "tags": [
+          "oauth"
+        ]
+      }
+    },
+    "/api/v1/oauth/register": {
+      "post": {
+        "description": "RFC 7591 dynamic client registration, for MCP assistants. Public and rate limited per address. Every client is public: no secret is issued, and PKCE (`S256`) is what binds a token request to the client that started the flow. Metadata other than `client_name` and `redirect_uris` is ignored, and the answer says what was registered; a client that sends no name is named after the host of its first redirect URI. A redirect URI must be `https`, `http` to `localhost`, `127.0.0.1` or `[::1]`, or an app’s own scheme (`com.example.app:`, `cursor:`; never `ws`, `wss`, `ftp`, `file`, `javascript`, `data`, `vbscript`, `blob` or `about`), never carries a fragment, and is written the way a URL parser writes it back (`https://claude.ai` may omit the root slash). A client unused for 90 days is deleted; a token issued to it being used counts as use.",
+        "operationId": "oauth.register",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "client_name": {
+                    "description": "At most 64 characters once control and invisible formatting characters are removed. Optional: without one, or with nothing visible left, the client is named after the host of its first redirect URI.",
+                    "nullable": true,
+                    "type": "string"
+                  },
+                  "redirect_uris": {
+                    "minItems": 1,
+                    "maxItems": 10,
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": [
+                  "redirect_uris"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The client as registered.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OAuthClientView"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The request was understood and refused, field by field.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests in the current window.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimited"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Something went wrong on our side.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Internal"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The rate limit counter is unreachable. Retry shortly.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServiceUnavailable"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Register an OAuth client",
+        "tags": [
+          "oauth"
+        ]
+      }
+    },
+    "/api/v1/oauth/revoke": {
+      "post": {
+        "description": "RFC 7009 token revocation, as a form. Public and rate limited per address. A token that verifies is revoked at once, exactly as from the Connected apps page. The answer is the same `200` for a token that is unknown, already revoked, expired or not a token at all; only a request with no `token` is refused.",
+        "operationId": "oauth.revoke",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "token": {
+                    "type": "string",
+                    "description": "The access token, `qt_<id>.qs_<secret>`."
+                  },
+                  "token_type_hint": {
+                    "description": "Ignored.",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "token"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done, or there was nothing to do.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OAuthRevokeView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Refused, as RFC 6749 §5.2 shapes it: `error` and `error_description`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OAuthError"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The body is larger than the server accepts. The limit is `JSON_BODY_LIMIT`, 10MB by default, or `ASSET_MAX_BYTES` on an upload; split the request — or shrink the file — and send it again.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PayloadTooLarge"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests in the current window.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimited"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Something went wrong on our side.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Internal"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The rate limit counter is unreachable. Retry shortly.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServiceUnavailable"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Revoke a token",
+        "tags": [
+          "oauth"
+        ]
+      }
+    },
+    "/api/v1/oauth/token": {
+      "post": {
+        "description": "RFC 6749 authorization-code grant with PKCE, as a form. Public and rate limited per address. The code is single-use, lives 120 seconds and is spent by the first request that presents it, right or wrong; `client_id` and `redirect_uri` must be the ones it was issued for and `code_verifier` must hash to its challenge. The token is a personal token named after the client, with the scopes and lifetime the person approved, sent as `Authorization: Bearer`. No refresh token: when it expires, run the flow again. Refusals are `400` with RFC 6749 `error` and `error_description`.",
+        "operationId": "oauth.token",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "grant_type": {
+                    "type": "string",
+                    "enum": [
+                      "authorization_code"
+                    ]
+                  },
+                  "code": {
+                    "type": "string"
+                  },
+                  "code_verifier": {
+                    "type": "string",
+                    "description": "The PKCE verifier, 43–128 characters."
+                  },
+                  "redirect_uri": {
+                    "type": "string",
+                    "description": "Exactly as sent to the authorization endpoint."
+                  },
+                  "client_id": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "grant_type",
+                  "code",
+                  "code_verifier",
+                  "redirect_uri",
+                  "client_id"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The access token.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OAuthTokenView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Refused, as RFC 6749 §5.2 shapes it: `error` and `error_description`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OAuthError"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The body is larger than the server accepts. The limit is `JSON_BODY_LIMIT`, 10MB by default, or `ASSET_MAX_BYTES` on an upload; split the request — or shrink the file — and send it again.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PayloadTooLarge"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests in the current window.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimited"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Something went wrong on our side.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Internal"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The rate limit counter is unreachable. Retry shortly.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServiceUnavailable"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Exchange an authorization code for a token",
+        "tags": [
+          "oauth"
         ]
       }
     },
@@ -1199,7 +2035,7 @@
             "name": "project",
             "required": true,
             "in": "path",
-            "description": "The project’s slug, as it was created — never its id.",
+            "description": "The project’s slug — its current one, or an old one it still answers to after a rename. Never its id.",
             "schema": {
               "type": "string",
               "pattern": "^[a-z0-9][a-z0-9-]*$",
@@ -1270,17 +2106,18 @@
         "summary": "Read a project",
         "tags": [
           "projects"
-        ]
+        ],
+        "x-connected-app": true
       },
       "patch": {
-        "description": "Owners only, and never the slug: the slug is the project’s URL, and renaming it would break every link, key and cached response pointing at the old one. A locale being *added* must come from `GET /locales` (422 on `locales.N`); one the project already holds is kept as it is. A locale being *removed* must hold no live document in any environment, or the update is refused with 409 `in_use` naming them. The default locale cannot be removed without moving it first. **Moving the default locale is refused with 409 `in_use` while any binding would move with it**, and `usedBy` names the rows a binding is read from — a component (`_schemas/<name>`), a folder’s `_index`, or a key’s default-locale row — because those are the rows that would have to say the same thing at the new locale. Every binding in this API is read from the row at the default locale, so moving it silently unbound every document in the project at once, and an unbound body is stored and served exactly as it was sent. A project that holds a component therefore cannot change its default locale, since a schema exists only in the default locale and cannot be prepared at the new one: that is a migration rather than a form field. A project with no bindings moves freely. `settings` is opaque to the API and capped at 64 KB serialised; a larger one is a 422 on `settings`. One key inside it is reserved: `settings.search` must be `{ \"enabled\": boolean }` when present, and controls whether the delivery API answers searches for this project. It defaults to **on**. Turning it off deletes the project’s search index; turning it back on rebuilds it in the background. A `settings` write replaces the whole bag, so a `search` that is to be kept must be sent with it.",
+        "description": "Owners only. A new `slug` renames the project: the old slug joins `previousSlugs` and keeps answering for this project — every API, delivery and asset URL written with it still works, and no other project can take it — until it is removed with `DELETE /projects/{project}/previous-slugs/{slug}`. A slug that is another project’s, current or old, is a 422 on `slug`; taking back one of this project’s own old slugs is allowed. A locale being *added* must come from `GET /locales` (422 on `locales.N`); one the project already holds is kept as it is. A locale being *removed* must hold no live document in any environment, or the update is refused with 409 `in_use` naming them. The default locale cannot be removed without moving it first. **Moving the default locale is refused with 409 `in_use` while any binding would move with it**, and `usedBy` names the rows a binding is read from — a component (`_schemas/<name>`), a folder’s `_index`, or a key’s default-locale row — because those are the rows that would have to say the same thing at the new locale. Every binding in this API is read from the row at the default locale, so moving it silently unbound every document in the project at once, and an unbound body is stored and served exactly as it was sent. A project that holds a component therefore cannot change its default locale, since a schema exists only in the default locale and cannot be prepared at the new one: that is a migration rather than a form field. A project with no bindings moves freely. `settings` is opaque to the API and capped at 64 KB serialised; a larger one is a 422 on `settings`. One key inside it is reserved: `settings.search` must be `{ \"enabled\": boolean }` when present, and controls whether the delivery API answers searches for this project. It defaults to **on**. Turning it off deletes the project’s search index; turning it back on rebuilds it in the background. A `settings` write replaces the whole bag, so a `search` that is to be kept must be sent with it.",
         "operationId": "projects.update",
         "parameters": [
           {
             "name": "project",
             "required": true,
             "in": "path",
-            "description": "The project’s slug, as it was created — never its id.",
+            "description": "The project’s slug — its current one, or an old one it still answers to after a rename. Never its id.",
             "schema": {
               "type": "string",
               "pattern": "^[a-z0-9][a-z0-9-]*$",
@@ -1295,6 +2132,12 @@
               "schema": {
                 "type": "object",
                 "properties": {
+                  "slug": {
+                    "type": "string",
+                    "minLength": 2,
+                    "maxLength": 64,
+                    "pattern": "^[a-z0-9][a-z0-9-]*$"
+                  },
                   "name": {
                     "type": "string",
                     "minLength": 1,
@@ -1402,6 +2245,77 @@
         "tags": [
           "projects"
         ]
+      },
+      "delete": {
+        "description": "Owners only, and not undoable. Removes the project with everything in it: its environments, documents and versions, assets and their files, folders, API keys, webhooks and their deliveries, imports, search entries, promotion records and memberships. Every key of the project stops working, every URL under its slug and its old slugs answers 404, and those slugs are free for any project to take. The database rows go in one transaction; the asset files and cached answers are removed right after it.",
+        "operationId": "projects.delete",
+        "parameters": [
+          {
+            "name": "project",
+            "required": true,
+            "in": "path",
+            "description": "The project’s slug — its current one, or an old one it still answers to after a rename. Never its id.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9-]*$",
+              "example": "marketing-site"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The project is gone."
+          },
+          "401": {
+            "description": "No credential was sent, or the one that was is not recognised.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The credential is real but is not allowed to do this.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such resource, or none this credential is allowed to know about. On the public bytes route there is no credential at all, so it is also the answer to an id that is not one, to an asset in another project and to a project that does not exist — one answer, because telling them apart would tell a stranger which ids are worth guessing. It carries `Cache-Control: no-store`, so a miss is never the copy a CDN keeps.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Something went wrong on our side.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Internal"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Delete a project",
+        "tags": [
+          "projects"
+        ]
       }
     },
     "/api/v1/projects/{project}/assets": {
@@ -1413,7 +2327,7 @@
             "name": "project",
             "required": true,
             "in": "path",
-            "description": "The project’s slug, as it was created — never its id.",
+            "description": "The project’s slug — its current one, or an old one it still answers to after a rename. Never its id.",
             "schema": {
               "type": "string",
               "pattern": "^[a-z0-9][a-z0-9-]*$",
@@ -1599,7 +2513,7 @@
             "name": "project",
             "required": true,
             "in": "path",
-            "description": "The project’s slug, as it was created — never its id.",
+            "description": "The project’s slug — its current one, or an old one it still answers to after a rename. Never its id.",
             "schema": {
               "type": "string",
               "pattern": "^[a-z0-9][a-z0-9-]*$",
@@ -1749,7 +2663,8 @@
         "summary": "List a project’s files",
         "tags": [
           "assets"
-        ]
+        ],
+        "x-connected-app": true
       }
     },
     "/api/v1/projects/{project}/assets/{id}": {
@@ -1771,7 +2686,7 @@
             "name": "project",
             "required": true,
             "in": "path",
-            "description": "The project’s slug, as it was created — never its id.",
+            "description": "The project’s slug — its current one, or an old one it still answers to after a rename. Never its id.",
             "schema": {
               "type": "string",
               "pattern": "^[a-z0-9][a-z0-9-]*$",
@@ -1842,7 +2757,8 @@
         "summary": "Read one file’s metadata",
         "tags": [
           "assets"
-        ]
+        ],
+        "x-connected-app": true
       },
       "patch": {
         "description": "The four mutable fields; none is versioned, and a change reaches every page that embeds the asset on its next read without a publish. `alt: null` clears it; `folderId: null` moves the file back to the project root.",
@@ -1863,7 +2779,7 @@
             "name": "project",
             "required": true,
             "in": "path",
-            "description": "The project’s slug, as it was created — never its id.",
+            "description": "The project’s slug — its current one, or an old one it still answers to after a rename. Never its id.",
             "schema": {
               "type": "string",
               "pattern": "^[a-z0-9][a-z0-9-]*$",
@@ -1998,7 +2914,7 @@
             "name": "project",
             "required": true,
             "in": "path",
-            "description": "The project’s slug, as it was created — never its id.",
+            "description": "The project’s slug — its current one, or an old one it still answers to after a rename. Never its id.",
             "schema": {
               "type": "string",
               "pattern": "^[a-z0-9][a-z0-9-]*$",
@@ -2105,7 +3021,7 @@
             "name": "project",
             "required": true,
             "in": "path",
-            "description": "The project’s slug, as it was created — never its id.",
+            "description": "The project’s slug — its current one, or an old one it still answers to after a rename. Never its id.",
             "schema": {
               "type": "string",
               "pattern": "^[a-z0-9][a-z0-9-]*$",
@@ -2176,7 +3092,8 @@
         "summary": "List the documents that use a file",
         "tags": [
           "assets"
-        ]
+        ],
+        "x-connected-app": true
       }
     },
     "/api/v1/projects/{project}/environments": {
@@ -2187,7 +3104,7 @@
             "name": "project",
             "required": true,
             "in": "path",
-            "description": "The project’s slug, as it was created — never its id.",
+            "description": "The project’s slug — its current one, or an old one it still answers to after a rename. Never its id.",
             "schema": {
               "type": "string",
               "pattern": "^[a-z0-9][a-z0-9-]*$",
@@ -2261,7 +3178,8 @@
         "summary": "List a project’s environments",
         "tags": [
           "environments"
-        ]
+        ],
+        "x-connected-app": true
       },
       "post": {
         "description": "Owners only. An environment is part of the project’s shape rather than its content, and every one of them is another copy for editors to keep in step. Never the default — that is decided when the project is created. `cloneFrom` names another environment of this project to start from: every document that is **published** there is copied in as version 1, already published here, and `includeDrafts` copies the draft head too — as a second version where it differs, and as the only version for a document that was never published. `includeDrafts` without `cloneFrom` is refused. A clone copies content and nothing else: `previewUrl` is per environment and is never copied, a translation’s review is not carried over, and the schema binding, references, assets and preview of every row are derived again from the body that landed. The environment appears only once the copy is complete, and a clone that fails leaves nothing behind. It shares the promotion rate limit, and it is recorded in this environment’s promotion trail as a `clone`.",
@@ -2271,7 +3189,7 @@
             "name": "project",
             "required": true,
             "in": "path",
-            "description": "The project’s slug, as it was created — never its id.",
+            "description": "The project’s slug — its current one, or an old one it still answers to after a rename. Never its id.",
             "schema": {
               "type": "string",
               "pattern": "^[a-z0-9][a-z0-9-]*$",
@@ -2405,7 +3323,7 @@
             "name": "project",
             "required": true,
             "in": "path",
-            "description": "The project’s slug, as it was created — never its id.",
+            "description": "The project’s slug — its current one, or an old one it still answers to after a rename. Never its id.",
             "schema": {
               "type": "string",
               "pattern": "^[a-z0-9][a-z0-9-]*$",
@@ -2487,7 +3405,8 @@
         "summary": "Read an environment",
         "tags": [
           "environments"
-        ]
+        ],
+        "x-connected-app": true
       },
       "patch": {
         "description": "Owners only. The name, the website preview URL, or both; a field left out is left as it is, and `previewUrl: null` clears it. The key and `isDefault` cannot be changed — the key is what published content is addressed by. `previewUrl` is held to the same address rule as a webhook URL, with the same sentences: `https://` unless the installation sets `WEBHOOK_ALLOW_HTTP`, no username or password, at most 2048 characters, and a host that resolves to a private address is refused unless the installation sets `WEBHOOK_ALLOW_PRIVATE_NETWORKS`. Quillet never requests the URL itself — the editor’s browser does — so the check is defence in depth rather than egress control.",
@@ -2497,7 +3416,7 @@
             "name": "project",
             "required": true,
             "in": "path",
-            "description": "The project’s slug, as it was created — never its id.",
+            "description": "The project’s slug — its current one, or an old one it still answers to after a rename. Never its id.",
             "schema": {
               "type": "string",
               "pattern": "^[a-z0-9][a-z0-9-]*$",
@@ -2618,7 +3537,7 @@
             "name": "project",
             "required": true,
             "in": "path",
-            "description": "The project’s slug, as it was created — never its id.",
+            "description": "The project’s slug — its current one, or an old one it still answers to after a rename. Never its id.",
             "schema": {
               "type": "string",
               "pattern": "^[a-z0-9][a-z0-9-]*$",
@@ -2719,7 +3638,7 @@
             "name": "project",
             "required": true,
             "in": "path",
-            "description": "The project’s slug, as it was created — never its id.",
+            "description": "The project’s slug — its current one, or an old one it still answers to after a rename. Never its id.",
             "schema": {
               "type": "string",
               "pattern": "^[a-z0-9][a-z0-9-]*$",
@@ -2888,7 +3807,7 @@
             "name": "project",
             "required": true,
             "in": "path",
-            "description": "The project’s slug, as it was created — never its id.",
+            "description": "The project’s slug — its current one, or an old one it still answers to after a rename. Never its id.",
             "schema": {
               "type": "string",
               "pattern": "^[a-z0-9][a-z0-9-]*$",
@@ -3038,7 +3957,8 @@
         "summary": "List documents",
         "tags": [
           "documents"
-        ]
+        ],
+        "x-connected-app": true
       }
     },
     "/api/v1/projects/{project}/envs/{env}/documents/{key}": {
@@ -3059,7 +3979,7 @@
             "name": "project",
             "required": true,
             "in": "path",
-            "description": "The project’s slug, as it was created — never its id.",
+            "description": "The project’s slug — its current one, or an old one it still answers to after a rename. Never its id.",
             "schema": {
               "type": "string",
               "pattern": "^[a-z0-9][a-z0-9-]*$",
@@ -3163,7 +4083,8 @@
         "summary": "Read a document",
         "tags": [
           "documents"
-        ]
+        ],
+        "x-connected-app": true
       },
       "put": {
         "description": "Appends a version and moves the draft head. It never publishes: what delivery serves only changes when `publish` says so. Sending content equal to the head is a no-op rather than an empty version, and a `message` sent with it is discarded along with it: a commit message describes a version, and a no-op save has no version for it to sit on. Metadata in the same request is still applied. Send `If-Match: W/\"<contentHash>\"` to make the save conditional on the version you were editing. A translation is measured against the body a reader will get: this locale’s fields merged over the default locale’s current draft, which is how delivery resolves it. So an empty translation of a page with a required field is accepted, and one that sets that field to the wrong type is not. A schema binds a *key* rather than one locale: a translation that sends no `schema:` is bound by the default locale’s row — sanitised, validated and reference-checked against it, on save and on publish alike — and a folder’s `defaultSchema` fills the gap only where no row for the key names one. `schema: null` clears this row’s own binding, and is refused with 422 on `schema` where nothing else is left to bind the document: a write always carries a body, and an unbound body is stored and served exactly as it was sent, so unbinding and supplying content in one call is one request from sanitised to raw on the delivery API. It stays legal wherever nothing is unbound by it — a document the folder’s default still binds, and one that never had a binding. Delete the document to write a body without one. Saving a folder’s `_index` in the default locale *without* a `defaultSchema` is the same removal made from the other side, and is refused the same way the deletion of that `_index` is: 409 `in_use` with the message `This folder binds documents to a component.` and `usedBy` naming the live documents its `defaultSchema` binds. It is decided on the settings as parsed, so a `defaultSchema` of the wrong type or of a name no key could hold is a removal like any other — those fields are dropped rather than refused. Naming a *different* component is not a removal: the documents move to it and none of them is left bound to nothing. An `_index` in any other locale binds nothing and is never refused for this. A field marked `x-quillet.translatable: false` is shared across locales: it exists in the default locale only, and a body for another locale that holds one is refused at that path rather than having it dropped — so a push never silently loses what a file says. Every merge takes the default locale’s value there, and it is not listed in `_meta.fallbacks`: it is not untranslated, it is shared. Inside a list or a block list the flag is inert, because an array is merged whole. `_component` is reserved. When the API compiles a schema it adds `properties._component: { \"const\": \"<the schema’s own name>\" }` to the compiled copy — first, so the generated interface leads with it; never in `required`, so a body may omit it; on every schema it loads, not only the one being compiled. Stored bodies are untouched and `additionalProperties: false` is unaffected, because the property is in `properties`. A body that carries it must name the schema it is being checked against. That is what makes a block list’s `oneOf` decidable where two components have the same shape, and what gives the generated types a discriminant. An embedded component’s body may carry it; a *group* — an inline object with `properties` of its own — may not, because a group is not a component and has no name, which is how a reader tells the two apart. A `_component` on a group is refused whether or not the group closes itself. In a block list that names two or more components it is **required**: which component a block is decides whose rules that block is under, so a block that leaves it out is refused with \"Say which component this block is.\" at the block’s own path. A list that names one component keeps it optional — every block in it is that component — so a list that *gains* a second component needs `_component` added to the blocks already stored under it: until then those bodies are refused by this route and by `publish`, one message per block, and nothing about them is changed or lost. A rich text field — `x-quillet.widget: \"richtext\"` — is sanitised before the body is validated or hashed: the tags `p br strong em u s a h1–h6 ul ol li blockquote pre code hr`, `href` and `title` on a link, and the schemes `http https mailto tel`. Everything else is dropped and its text kept, `maxLength` is measured afterwards, and sanitising is idempotent — so the answer carries the stored body and a pull after a push converges. A link field holds `{ label?, href }` or `{ label?, ref }`, exactly one of the two; a `ref` names a live json document, joins `refs[]` and is served exactly as written. A `{ \"$asset\": \"<id>\" }` pointer is extracted into the document’s `assets[]` exactly as a `$ref` is: distinct and sorted, never settable, empty for a schema document. That list is what an asset’s `…/references` reads and what refuses its deletion with 409 `in_use`, and both are asked of the **project** rather than of one environment — an asset is project-scoped and the documents pointing at it are not, so a pointer in `staging` keeps the file alive for `main` and each referrer is named with its `env`. An id outside the grammar is 422 `content.<path>`: \"Not an asset id.\", wherever it sits, because it can never resolve; a pointer inside a schema document is \"A schema cannot hold an asset.\" Where the schema marks the slot — `x-quillet.widget` `image`, `video` or `file` — the target is checked, one sentence per way it can be wrong: `No asset \"…\".`, `\"logo.pdf\" is not an image.` or `is not a video.` for the family a widget insists on, `\"logo.pdf\" is not one of: image/png, image/svg+xml.` for an `accept`, and `\"hero.png\" is 30 MB; this field allows at most 10 MB.` for a `maxBytes`. A pointer in a slot the schema never marked, or in a document with no schema, is extracted and guarded but not checked — the permissive rule an unmarked `$ref` gets. Which is why a schema document — a body under `_schemas/` — is refused when it uses a shape those rules cannot be applied through: `anyOf`, `allOf`, `not`, `if`/`then`/`else`, `contains`, `dependentSchemas`, `dependentRequired`, `propertyNames`, `patternProperties`, `unevaluatedProperties`, `unevaluatedItems`, an anchor keyword, an `additionalProperties` other than `false`, or a `$ref` to a pointer (`#/…`). Each of them can put a field where the walk that finds rich text, links, references and groups cannot report it, so the shape is refused rather than stored and half-enforced; one schema points at another by name, and §3.7 already calls all of these uneditable as a form. `preview` is the value of the component’s `x-quillet.preview` field in this document’s current body, trimmed and cut to 120 characters, or `null`. It is derived on every save from the schema version the save was measured against: changing a component’s preview field relabels an instance on its next save, not on the change. The dashboard labels an instance `preview ?? title ?? key`. `_singletons/<name>` holds the one instance of a singleton component — a component whose body carries `x-quillet.singleton: true`. Its `effectiveSchema` is that component whatever the row or the folder says — and whether or not the component still carries the flag, because the key is the binding and the flag decides how many instances there may be rather than what one is bound to — and `schemaSource` is `singleton`; a `schema` on it is refused, and creating the component’s instance anywhere else is too — including through a folder, so an `_index` in an ordinary folder may not name a singleton as its `defaultSchema`. The flag itself is refused in the other direction for the same reason: a component cannot become a singleton while documents are instances of it or an `_index` defaults to it, so neither value is ever left contradicting the other. Unlike `_schemas/`, the folder is served and listed by delivery.",
@@ -3182,7 +4103,7 @@
             "name": "project",
             "required": true,
             "in": "path",
-            "description": "The project’s slug, as it was created — never its id.",
+            "description": "The project’s slug — its current one, or an old one it still answers to after a rename. Never its id.",
             "schema": {
               "type": "string",
               "pattern": "^[a-z0-9][a-z0-9-]*$",
@@ -3379,7 +4300,8 @@
         "summary": "Create or update a document",
         "tags": [
           "documents"
-        ]
+        ],
+        "x-connected-app": true
       },
       "delete": {
         "description": "Soft: the document stops being served, its history stays, and a later write to the same key brings it back where it left off. Refused with 409 `in_use` while live content still references the key — the references route says what. Deleting a component (`_schemas/<name>`) is refused with 409 `in_use` and the message `This component is in use.` while anything is bound to it — a live json document by its own `schema`, by the default locale’s row for its key, by a folder’s `defaultSchema` or by being its singleton, or another component that embeds or references it; `usedBy` names the first 50, sorted by key then locale. Deleting the default locale’s row of a key does not unbind the key: its component is read from that row whether or not the row is deleted, so every translation stays bound to it, including one written after the delete. The remaining translations are given that component explicitly as well, in the same transaction; a key with more than 100 of them is refused with 409 `in_use` instead. Deleting a folder’s `_index` in the default locale is refused the same way, with the message `This folder binds documents to a component.`, while its `defaultSchema` is what binds live documents under it — `usedBy` names them. No operation may leave a document whose stored body was written under a binding without that binding: an unbound body is stored and served exactly as it was sent. Delete those documents, or bind them directly, and the folder goes. An `_index` in any other locale binds nothing and is never refused for this. The folder’s `syncSource` is decided before the document is looked for, so an actor the folder refuses hears the same 403 whether or not the key exists: the 404 is not an existence oracle for a folder the caller may not read.",
@@ -3398,7 +4320,7 @@
             "name": "project",
             "required": true,
             "in": "path",
-            "description": "The project’s slug, as it was created — never its id.",
+            "description": "The project’s slug — its current one, or an old one it still answers to after a rename. Never its id.",
             "schema": {
               "type": "string",
               "pattern": "^[a-z0-9][a-z0-9-]*$",
@@ -3512,7 +4434,8 @@
         "summary": "Delete a document",
         "tags": [
           "documents"
-        ]
+        ],
+        "x-connected-app": true
       }
     },
     "/api/v1/projects/{project}/envs/{env}/preview-tokens": {
@@ -3524,7 +4447,7 @@
             "name": "project",
             "required": true,
             "in": "path",
-            "description": "The project’s slug, as it was created — never its id.",
+            "description": "The project’s slug — its current one, or an old one it still answers to after a rename. Never its id.",
             "schema": {
               "type": "string",
               "pattern": "^[a-z0-9][a-z0-9-]*$",
@@ -3669,7 +4592,7 @@
             "name": "project",
             "required": true,
             "in": "path",
-            "description": "The project’s slug, as it was created — never its id.",
+            "description": "The project’s slug — its current one, or an old one it still answers to after a rename. Never its id.",
             "schema": {
               "type": "string",
               "pattern": "^[a-z0-9][a-z0-9-]*$",
@@ -3902,7 +4825,7 @@
             "name": "project",
             "required": true,
             "in": "path",
-            "description": "The project’s slug, as it was created — never its id.",
+            "description": "The project’s slug — its current one, or an old one it still answers to after a rename. Never its id.",
             "schema": {
               "type": "string",
               "pattern": "^[a-z0-9][a-z0-9-]*$",
@@ -4048,7 +4971,7 @@
             "name": "project",
             "required": true,
             "in": "path",
-            "description": "The project’s slug, as it was created — never its id.",
+            "description": "The project’s slug — its current one, or an old one it still answers to after a rename. Never its id.",
             "schema": {
               "type": "string",
               "pattern": "^[a-z0-9][a-z0-9-]*$",
@@ -4152,7 +5075,7 @@
             "name": "project",
             "required": true,
             "in": "path",
-            "description": "The project’s slug, as it was created — never its id.",
+            "description": "The project’s slug — its current one, or an old one it still answers to after a rename. Never its id.",
             "schema": {
               "type": "string",
               "pattern": "^[a-z0-9][a-z0-9-]*$",
@@ -4294,7 +5217,8 @@
         "summary": "Publish documents",
         "tags": [
           "publishing"
-        ]
+        ],
+        "x-connected-app": true
       }
     },
     "/api/v1/projects/{project}/envs/{env}/publish-impact/{key}": {
@@ -4315,7 +5239,7 @@
             "name": "project",
             "required": true,
             "in": "path",
-            "description": "The project’s slug, as it was created — never its id.",
+            "description": "The project’s slug — its current one, or an old one it still answers to after a rename. Never its id.",
             "schema": {
               "type": "string",
               "pattern": "^[a-z0-9][a-z0-9-]*$",
@@ -4419,7 +5343,8 @@
         "summary": "Preview what publishing a document would change",
         "tags": [
           "publishing"
-        ]
+        ],
+        "x-connected-app": true
       }
     },
     "/api/v1/projects/{project}/envs/{env}/references/{key}": {
@@ -4440,7 +5365,7 @@
             "name": "project",
             "required": true,
             "in": "path",
-            "description": "The project’s slug, as it was created — never its id.",
+            "description": "The project’s slug — its current one, or an old one it still answers to after a rename. Never its id.",
             "schema": {
               "type": "string",
               "pattern": "^[a-z0-9][a-z0-9-]*$",
@@ -4544,7 +5469,8 @@
         "summary": "List what references a document",
         "tags": [
           "documents"
-        ]
+        ],
+        "x-connected-app": true
       }
     },
     "/api/v1/projects/{project}/envs/{env}/schemas": {
@@ -4556,7 +5482,7 @@
             "name": "project",
             "required": true,
             "in": "path",
-            "description": "The project’s slug, as it was created — never its id.",
+            "description": "The project’s slug — its current one, or an old one it still answers to after a rename. Never its id.",
             "schema": {
               "type": "string",
               "pattern": "^[a-z0-9][a-z0-9-]*$",
@@ -4638,7 +5564,8 @@
         "summary": "List the schemas of an environment",
         "tags": [
           "schemas"
-        ]
+        ],
+        "x-connected-app": true
       }
     },
     "/api/v1/projects/{project}/envs/{env}/schemas/{name}/validate": {
@@ -4661,7 +5588,7 @@
             "name": "project",
             "required": true,
             "in": "path",
-            "description": "The project’s slug, as it was created — never its id.",
+            "description": "The project’s slug — its current one, or an old one it still answers to after a rename. Never its id.",
             "schema": {
               "type": "string",
               "pattern": "^[a-z0-9][a-z0-9-]*$",
@@ -4766,7 +5693,8 @@
         "summary": "Check every document against a schema",
         "tags": [
           "schemas"
-        ]
+        ],
+        "x-connected-app": true
       }
     },
     "/api/v1/projects/{project}/envs/{env}/search/reindex": {
@@ -4778,7 +5706,7 @@
             "name": "project",
             "required": true,
             "in": "path",
-            "description": "The project’s slug, as it was created — never its id.",
+            "description": "The project’s slug — its current one, or an old one it still answers to after a rename. Never its id.",
             "schema": {
               "type": "string",
               "pattern": "^[a-z0-9][a-z0-9-]*$",
@@ -4899,7 +5827,7 @@
             "name": "project",
             "required": true,
             "in": "path",
-            "description": "The project’s slug, as it was created — never its id.",
+            "description": "The project’s slug — its current one, or an old one it still answers to after a rename. Never its id.",
             "schema": {
               "type": "string",
               "pattern": "^[a-z0-9][a-z0-9-]*$",
@@ -5166,7 +6094,7 @@
             "name": "project",
             "required": true,
             "in": "path",
-            "description": "The project’s slug, as it was created — never its id.",
+            "description": "The project’s slug — its current one, or an old one it still answers to after a rename. Never its id.",
             "schema": {
               "type": "string",
               "pattern": "^[a-z0-9][a-z0-9-]*$",
@@ -5335,14 +6263,14 @@
     },
     "/api/v1/projects/{project}/envs/{env}/translations/{key}": {
       "get": {
-        "description": "Every project locale, in the project’s order, and whether this key exists in it and what it still inherits — measured on the *current* versions with the same merge a save and a publish use, so this, the editor’s inherited-fields panel and a publish’s refusal cannot disagree. Fields the component shares across locales are never counted as missing. Under `translations/` rather than `documents/{key}/translations`, for the reason `versions/` is. 404 when the key has no document in any locale.",
+        "description": "Every project locale, in the project’s order, and whether this key exists in it and what it still inherits — measured on the *current* versions with the same merge a save and a publish use, so this, the editor’s inherited-fields panel and a publish’s refusal cannot disagree. Fields the component shares across locales are never counted as missing. Under `translations/` rather than `documents/{key}/translations`, for the reason `versions/` is. 404 when the key has no document in any locale, and for a data lake (`_lakes/<name>`), which exists only in the default locale.",
         "operationId": "documents.translations",
         "parameters": [
           {
             "name": "project",
             "required": true,
             "in": "path",
-            "description": "The project’s slug, as it was created — never its id.",
+            "description": "The project’s slug — its current one, or an old one it still answers to after a rename. Never its id.",
             "schema": {
               "type": "string",
               "pattern": "^[a-z0-9][a-z0-9-]*$",
@@ -5446,7 +6374,8 @@
         "summary": "How complete each locale of a document is",
         "tags": [
           "documents"
-        ]
+        ],
+        "x-connected-app": true
       }
     },
     "/api/v1/projects/{project}/envs/{env}/translations/{key}/review": {
@@ -5458,7 +6387,7 @@
             "name": "project",
             "required": true,
             "in": "path",
-            "description": "The project’s slug, as it was created — never its id.",
+            "description": "The project’s slug — its current one, or an old one it still answers to after a rename. Never its id.",
             "schema": {
               "type": "string",
               "pattern": "^[a-z0-9][a-z0-9-]*$",
@@ -5624,7 +6553,7 @@
             "name": "project",
             "required": true,
             "in": "path",
-            "description": "The project’s slug, as it was created — never its id.",
+            "description": "The project’s slug — its current one, or an old one it still answers to after a rename. Never its id.",
             "schema": {
               "type": "string",
               "pattern": "^[a-z0-9][a-z0-9-]*$",
@@ -5768,7 +6697,8 @@
         "summary": "Generate TypeScript types for every schema",
         "tags": [
           "schemas"
-        ]
+        ],
+        "x-connected-app": true
       }
     },
     "/api/v1/projects/{project}/envs/{env}/unpublish": {
@@ -5780,7 +6710,7 @@
             "name": "project",
             "required": true,
             "in": "path",
-            "description": "The project’s slug, as it was created — never its id.",
+            "description": "The project’s slug — its current one, or an old one it still answers to after a rename. Never its id.",
             "schema": {
               "type": "string",
               "pattern": "^[a-z0-9][a-z0-9-]*$",
@@ -5916,7 +6846,8 @@
         "summary": "Unpublish documents",
         "tags": [
           "publishing"
-        ]
+        ],
+        "x-connected-app": true
       }
     },
     "/api/v1/projects/{project}/envs/{env}/versions/{key}": {
@@ -5928,7 +6859,7 @@
             "name": "project",
             "required": true,
             "in": "path",
-            "description": "The project’s slug, as it was created — never its id.",
+            "description": "The project’s slug — its current one, or an old one it still answers to after a rename. Never its id.",
             "schema": {
               "type": "string",
               "pattern": "^[a-z0-9][a-z0-9-]*$",
@@ -6072,19 +7003,20 @@
         "summary": "Read a document’s history",
         "tags": [
           "documents"
-        ]
+        ],
+        "x-connected-app": true
       }
     },
     "/api/v1/projects/{project}/envs/{env}/work-queue": {
       "get": {
-        "description": "One view at a time — rows with unpublished changes, locales with no translation, partial translations, and translations whose source has moved on since they were reviewed — filtered on the server rather than on a page a client already has. Keys are scanned in order in bounded batches: a request looks at a limited number of distinct keys, says how many in `scanned`, and hands back where the *scan* stopped, so a view that matches almost nothing still ends. Keep following `nextCursor` until it is null; a page with no items and a cursor is normal. Every row carries completeness, review and publication as separate facts. Measured on drafts, like the translations view it is computed with. Folder `_index` documents and `_schemas/` components never appear: neither is content an editor finishes.",
+        "description": "One view at a time — rows with unpublished changes, locales with no translation, partial translations, and translations whose source has moved on since they were reviewed — filtered on the server rather than on a page a client already has. Keys are scanned in order in bounded batches: a request looks at a limited number of distinct keys, says how many in `scanned`, and hands back where the *scan* stopped, so a view that matches almost nothing still ends. Keep following `nextCursor` until it is null; a page with no items and a cursor is normal. Every row carries completeness, review and publication as separate facts. Measured on drafts, like the translations view it is computed with. Folder `_index` documents, `_schemas/` components and `_lakes/` data lakes never appear: none is content an editor finishes.",
         "operationId": "documents.workQueue",
         "parameters": [
           {
             "name": "project",
             "required": true,
             "in": "path",
-            "description": "The project’s slug, as it was created — never its id.",
+            "description": "The project’s slug — its current one, or an old one it still answers to after a rename. Never its id.",
             "schema": {
               "type": "string",
               "pattern": "^[a-z0-9][a-z0-9-]*$",
@@ -6236,7 +7168,8 @@
         "summary": "Find unfinished work across an environment",
         "tags": [
           "documents"
-        ]
+        ],
+        "x-connected-app": true
       }
     },
     "/api/v1/projects/{project}/folders": {
@@ -6248,7 +7181,7 @@
             "name": "project",
             "required": true,
             "in": "path",
-            "description": "The project’s slug, as it was created — never its id.",
+            "description": "The project’s slug — its current one, or an old one it still answers to after a rename. Never its id.",
             "schema": {
               "type": "string",
               "pattern": "^[a-z0-9][a-z0-9-]*$",
@@ -6319,7 +7252,8 @@
         "summary": "List a project’s folders",
         "tags": [
           "folders"
-        ]
+        ],
+        "x-connected-app": true
       },
       "post": {
         "description": "At the root, or nested under `parentId`. Refused past 5 levels deep, and when a sibling already holds the name.",
@@ -6329,7 +7263,7 @@
             "name": "project",
             "required": true,
             "in": "path",
-            "description": "The project’s slug, as it was created — never its id.",
+            "description": "The project’s slug — its current one, or an old one it still answers to after a rename. Never its id.",
             "schema": {
               "type": "string",
               "pattern": "^[a-z0-9][a-z0-9-]*$",
@@ -6455,7 +7389,7 @@
             "name": "project",
             "required": true,
             "in": "path",
-            "description": "The project’s slug, as it was created — never its id.",
+            "description": "The project’s slug — its current one, or an old one it still answers to after a rename. Never its id.",
             "schema": {
               "type": "string",
               "pattern": "^[a-z0-9][a-z0-9-]*$",
@@ -6576,7 +7510,7 @@
             "name": "project",
             "required": true,
             "in": "path",
-            "description": "The project’s slug, as it was created — never its id.",
+            "description": "The project’s slug — its current one, or an old one it still answers to after a rename. Never its id.",
             "schema": {
               "type": "string",
               "pattern": "^[a-z0-9][a-z0-9-]*$",
@@ -6669,7 +7603,7 @@
             "name": "project",
             "required": true,
             "in": "path",
-            "description": "The project’s slug, as it was created — never its id.",
+            "description": "The project’s slug — its current one, or an old one it still answers to after a rename. Never its id.",
             "schema": {
               "type": "string",
               "pattern": "^[a-z0-9][a-z0-9-]*$",
@@ -7122,7 +8056,7 @@
             "name": "project",
             "required": true,
             "in": "path",
-            "description": "The project’s slug, as it was created — never its id.",
+            "description": "The project’s slug — its current one, or an old one it still answers to after a rename. Never its id.",
             "schema": {
               "type": "string",
               "pattern": "^[a-z0-9][a-z0-9-]*$",
@@ -7213,7 +8147,7 @@
             "name": "project",
             "required": true,
             "in": "path",
-            "description": "The project’s slug, as it was created — never its id.",
+            "description": "The project’s slug — its current one, or an old one it still answers to after a rename. Never its id.",
             "schema": {
               "type": "string",
               "pattern": "^[a-z0-9][a-z0-9-]*$",
@@ -7320,7 +8254,7 @@
             "name": "project",
             "required": true,
             "in": "path",
-            "description": "The project’s slug, as it was created — never its id.",
+            "description": "The project’s slug — its current one, or an old one it still answers to after a rename. Never its id.",
             "schema": {
               "type": "string",
               "pattern": "^[a-z0-9][a-z0-9-]*$",
@@ -7455,7 +8389,7 @@
             "name": "project",
             "required": true,
             "in": "path",
-            "description": "The project’s slug, as it was created — never its id.",
+            "description": "The project’s slug — its current one, or an old one it still answers to after a rename. Never its id.",
             "schema": {
               "type": "string",
               "pattern": "^[a-z0-9][a-z0-9-]*$",
@@ -7596,7 +8530,7 @@
             "name": "project",
             "required": true,
             "in": "path",
-            "description": "The project’s slug, as it was created — never its id.",
+            "description": "The project’s slug — its current one, or an old one it still answers to after a rename. Never its id.",
             "schema": {
               "type": "string",
               "pattern": "^[a-z0-9][a-z0-9-]*$",
@@ -7677,7 +8611,7 @@
             "name": "project",
             "required": true,
             "in": "path",
-            "description": "The project’s slug, as it was created — never its id.",
+            "description": "The project’s slug — its current one, or an old one it still answers to after a rename. Never its id.",
             "schema": {
               "type": "string",
               "pattern": "^[a-z0-9][a-z0-9-]*$",
@@ -7826,7 +8760,7 @@
             "name": "project",
             "required": true,
             "in": "path",
-            "description": "The project’s slug, as it was created — never its id.",
+            "description": "The project’s slug — its current one, or an old one it still answers to after a rename. Never its id.",
             "schema": {
               "type": "string",
               "pattern": "^[a-z0-9][a-z0-9-]*$",
@@ -7890,6 +8824,100 @@
         ]
       }
     },
+    "/api/v1/projects/{project}/keys/{keyId}/remove": {
+      "post": {
+        "description": "Owners only. Deletes the row of a key that has already been revoked, so it leaves the list for good; a key that still works is refused with `not_revoked` — revoke it first. Nothing else changes: the key was already answering 401.",
+        "operationId": "keys.remove",
+        "parameters": [
+          {
+            "name": "keyId",
+            "required": true,
+            "in": "path",
+            "description": "The API key’s public `keyId` — the half of the credential that is safe to store and to name in a URL, not the database `id`.",
+            "schema": {
+              "type": "string",
+              "pattern": "^qk_",
+              "example": "qk_9f2cA1b3D4e5F6g7"
+            }
+          },
+          {
+            "name": "project",
+            "required": true,
+            "in": "path",
+            "description": "The project’s slug — its current one, or an old one it still answers to after a rename. Never its id.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9-]*$",
+              "example": "marketing-site"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The key is gone from the project."
+          },
+          "401": {
+            "description": "No credential was sent, or the one that was is not recognised.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The credential is real but is not allowed to do this.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such resource, or none this credential is allowed to know about. On the public bytes route there is no credential at all, so it is also the answer to an id that is not one, to an asset in another project and to a project that does not exist — one answer, because telling them apart would tell a stranger which ids are worth guessing. It carries `Cache-Control: no-store`, so a miss is never the copy a CDN keeps.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The credential has not been revoked. Revoke it first, then remove it.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotRevoked"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Something went wrong on our side.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Internal"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Remove a revoked API key",
+        "tags": [
+          "keys"
+        ]
+      }
+    },
     "/api/v1/projects/{project}/members": {
       "get": {
         "description": "Editors and above, and people only. They collaborate with the team, so they may see it; a viewer has no reason to enumerate it, and an API key — which satisfies `editor` by holding `content:write` — must not be a way to read everybody’s email address.",
@@ -7899,7 +8927,7 @@
             "name": "project",
             "required": true,
             "in": "path",
-            "description": "The project’s slug, as it was created — never its id.",
+            "description": "The project’s slug — its current one, or an old one it still answers to after a rename. Never its id.",
             "schema": {
               "type": "string",
               "pattern": "^[a-z0-9][a-z0-9-]*$",
@@ -7980,7 +9008,7 @@
             "name": "project",
             "required": true,
             "in": "path",
-            "description": "The project’s slug, as it was created — never its id.",
+            "description": "The project’s slug — its current one, or an old one it still answers to after a rename. Never its id.",
             "schema": {
               "type": "string",
               "pattern": "^[a-z0-9][a-z0-9-]*$",
@@ -8109,7 +9137,7 @@
             "name": "project",
             "required": true,
             "in": "path",
-            "description": "The project’s slug, as it was created — never its id.",
+            "description": "The project’s slug — its current one, or an old one it still answers to after a rename. Never its id.",
             "schema": {
               "type": "string",
               "pattern": "^[a-z0-9][a-z0-9-]*$",
@@ -8183,6 +9211,97 @@
         ]
       }
     },
+    "/api/v1/projects/{project}/previous-slugs/{slug}": {
+      "delete": {
+        "description": "Owners only. The old slug stops answering for this project at once — API, delivery and asset URLs written with it answer 404 from then on, including links inside content — and is free for any project to take. 404 for a slug that is not one of `previousSlugs`; the current slug is renamed, never removed.",
+        "operationId": "projects.forgetPreviousSlug",
+        "parameters": [
+          {
+            "name": "slug",
+            "required": true,
+            "in": "path",
+            "description": "One of the project’s `previousSlugs`.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9-]*$",
+              "example": "old-marketing-site"
+            }
+          },
+          {
+            "name": "project",
+            "required": true,
+            "in": "path",
+            "description": "The project’s slug — its current one, or an old one it still answers to after a rename. Never its id.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9-]*$",
+              "example": "marketing-site"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The project as it now stands.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No credential was sent, or the one that was is not recognised.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The credential is real but is not allowed to do this.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such resource, or none this credential is allowed to know about. On the public bytes route there is no credential at all, so it is also the answer to an id that is not one, to an asset in another project and to a project that does not exist — one answer, because telling them apart would tell a stranger which ids are worth guessing. It carries `Cache-Control: no-store`, so a miss is never the copy a CDN keeps.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Something went wrong on our side.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Internal"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Remove an old slug",
+        "tags": [
+          "projects"
+        ]
+      }
+    },
     "/api/v1/projects/{project}/webhooks": {
       "get": {
         "description": "Owners only, and never an API key: a subscription hands the shape of the project’s activity to an outside URL, and the list of where a project’s events go is a map of its integrations. Every subscription of the project, oldest first — at most 20, so no paging.",
@@ -8192,7 +9311,7 @@
             "name": "project",
             "required": true,
             "in": "path",
-            "description": "The project’s slug, as it was created — never its id.",
+            "description": "The project’s slug — its current one, or an old one it still answers to after a rename. Never its id.",
             "schema": {
               "type": "string",
               "pattern": "^[a-z0-9][a-z0-9-]*$",
@@ -8273,7 +9392,7 @@
             "name": "project",
             "required": true,
             "in": "path",
-            "description": "The project’s slug, as it was created — never its id.",
+            "description": "The project’s slug — its current one, or an old one it still answers to after a rename. Never its id.",
             "schema": {
               "type": "string",
               "pattern": "^[a-z0-9][a-z0-9-]*$",
@@ -8431,7 +9550,7 @@
             "name": "project",
             "required": true,
             "in": "path",
-            "description": "The project’s slug, as it was created — never its id.",
+            "description": "The project’s slug — its current one, or an old one it still answers to after a rename. Never its id.",
             "schema": {
               "type": "string",
               "pattern": "^[a-z0-9][a-z0-9-]*$",
@@ -8520,7 +9639,7 @@
             "name": "project",
             "required": true,
             "in": "path",
-            "description": "The project’s slug, as it was created — never its id.",
+            "description": "The project’s slug — its current one, or an old one it still answers to after a rename. Never its id.",
             "schema": {
               "type": "string",
               "pattern": "^[a-z0-9][a-z0-9-]*$",
@@ -8671,7 +9790,7 @@
             "name": "project",
             "required": true,
             "in": "path",
-            "description": "The project’s slug, as it was created — never its id.",
+            "description": "The project’s slug — its current one, or an old one it still answers to after a rename. Never its id.",
             "schema": {
               "type": "string",
               "pattern": "^[a-z0-9][a-z0-9-]*$",
@@ -8755,7 +9874,7 @@
             "name": "project",
             "required": true,
             "in": "path",
-            "description": "The project’s slug, as it was created — never its id.",
+            "description": "The project’s slug — its current one, or an old one it still answers to after a rename. Never its id.",
             "schema": {
               "type": "string",
               "pattern": "^[a-z0-9][a-z0-9-]*$",
@@ -8900,7 +10019,7 @@
             "name": "project",
             "required": true,
             "in": "path",
-            "description": "The project’s slug, as it was created — never its id.",
+            "description": "The project’s slug — its current one, or an old one it still answers to after a rename. Never its id.",
             "schema": {
               "type": "string",
               "pattern": "^[a-z0-9][a-z0-9-]*$",
@@ -9002,7 +10121,7 @@
             "name": "project",
             "required": true,
             "in": "path",
-            "description": "The project’s slug, as it was created — never its id.",
+            "description": "The project’s slug — its current one, or an old one it still answers to after a rename. Never its id.",
             "schema": {
               "type": "string",
               "pattern": "^[a-z0-9][a-z0-9-]*$",
@@ -9103,7 +10222,7 @@
             "name": "project",
             "required": true,
             "in": "path",
-            "description": "The project’s slug, as it was created — never its id.",
+            "description": "The project’s slug — its current one, or an old one it still answers to after a rename. Never its id.",
             "schema": {
               "type": "string",
               "pattern": "^[a-z0-9][a-z0-9-]*$",
@@ -9194,7 +10313,7 @@
             "name": "project",
             "required": true,
             "in": "path",
-            "description": "The project’s slug, as it was created — never its id.",
+            "description": "The project’s slug — its current one, or an old one it still answers to after a rename. Never its id.",
             "schema": {
               "type": "string",
               "pattern": "^[a-z0-9][a-z0-9-]*$",
@@ -9304,7 +10423,7 @@
             "name": "project",
             "required": true,
             "in": "path",
-            "description": "The project’s slug, as it was created — never its id.",
+            "description": "The project’s slug — its current one, or an old one it still answers to after a rename. Never its id.",
             "schema": {
               "type": "string",
               "pattern": "^[a-z0-9][a-z0-9-]*$",
@@ -9582,7 +10701,7 @@
             "name": "project",
             "required": true,
             "in": "path",
-            "description": "The project’s slug, as it was created — never its id.",
+            "description": "The project’s slug — its current one, or an old one it still answers to after a rename. Never its id.",
             "schema": {
               "type": "string",
               "pattern": "^[a-z0-9][a-z0-9-]*$",
@@ -9794,16 +10913,226 @@
         ]
       }
     },
+    "/d/v1/{project}/{env}/lake/{name}": {
+      "get": {
+        "description": "The data lake `_lakes/{name}` resolved into one locale: `fields` maps each field name to its copy’s `content`, exactly as `content/<key>?locale=&refs=0` serves it — a string for a `text` or Markdown copy, the merged object for a `json` copy, with the same per-field fallback to the default locale — in the order the lake stores them. A field whose copy has nothing published in the locale asked for or the default one, or does not exist, is `null`, and `_meta.fields` says `{ key, missing: true }` for it; otherwise it names the copy, the locale that answered, the version and what was filled from the default locale. Only the **published** lake and published copies are ever served — never a draft. `preview` and `at` are refused with a 422. A copy’s own `{ \"$ref\" }`s are not followed: a site that needs the nested document reads that copy through `content/`. `{ \"$asset\" }` pointers inside a json copy are inlined and listed in `_meta.assets` with paths relative to `fields`; a Markdown copy is served as its string, and its asset URLs are not reported here. A lake holds at most 1000 fields. An unknown name, a malformed one and a lake with no published version are all a 404. Every answer carries a weak `ETag` taken from the resolved fields, so it moves when the lake or any copy in it changes for this locale — and not when the fields are only reordered.",
+        "operationId": "delivery.lake",
+        "parameters": [
+          {
+            "name": "name",
+            "required": true,
+            "in": "path",
+            "description": "A data lake’s name — the segment after `_lakes/`, never the whole key.",
+            "schema": {
+              "type": "string",
+              "example": "checkout-errors"
+            }
+          },
+          {
+            "name": "project",
+            "required": true,
+            "in": "path",
+            "description": "The project’s slug — its current one, or an old one it still answers to after a rename. Never its id.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9-]*$",
+              "example": "marketing-site"
+            }
+          },
+          {
+            "name": "env",
+            "required": true,
+            "in": "path",
+            "description": "The environment’s key within the project.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9-]*$",
+              "example": "prod"
+            }
+          },
+          {
+            "name": "locale",
+            "required": false,
+            "in": "query",
+            "description": "The locale to resolve into. Defaults to the project’s default.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "preview",
+            "required": false,
+            "in": "query",
+            "description": "Refused: a data lake is served as published only.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "at",
+            "required": false,
+            "in": "query",
+            "description": "Refused: a data lake is served as published only.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "If-None-Match",
+            "in": "header",
+            "description": "One or more ETags this client already holds, or `*`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The data lake, resolved into the requested locale.",
+            "headers": {
+              "ETag": {
+                "description": "Weak, and taken from the resolved answer — not from where it came from.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "Short in the browser and longer at the edge, because the edge is the copy a publish can invalidate. `no-store` for a pinned `?at=` read, and for a `?preview=` read, which also carries no `ETag`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Vary": {
+                "description": "`Authorization`, always: two projects’ keys address the same URL shape, and a shared cache that ignored the credential would hand one project’s content to another’s reader.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResolvedLake"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "The copy the caller already holds is current. The `ETag` is the one to send back next time, and `Cache-Control` and `Vary` are the same as on a 200 — a 304 that dropped them would have a shared cache forget how long to hold the copy it is revalidating.",
+            "headers": {
+              "ETag": {
+                "description": "Weak, and taken from the resolved answer — not from where it came from.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "Short in the browser and longer at the edge, because the edge is the copy a publish can invalidate. `no-store` for a pinned `?at=` read, and for a `?preview=` read, which also carries no `ETag`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Vary": {
+                "description": "`Authorization`, always: two projects’ keys address the same URL shape, and a shared cache that ignored the credential would hand one project’s content to another’s reader.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No credential was sent, or the one that was is not recognised.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The credential is real but is not allowed to do this.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such resource, or none this credential is allowed to know about. On the public bytes route there is no credential at all, so it is also the answer to an id that is not one, to an asset in another project and to a project that does not exist — one answer, because telling them apart would tell a stranger which ids are worth guessing. It carries `Cache-Control: no-store`, so a miss is never the copy a CDN keeps.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The request was understood and refused, field by field.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests in the current window.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimited"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Something went wrong on our side.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Internal"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The rate limit counter is unreachable. Retry shortly.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServiceUnavailable"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "basic": []
+          }
+        ],
+        "summary": "Read a published data lake",
+        "tags": [
+          "delivery"
+        ]
+      }
+    },
     "/d/v1/{project}/{env}/list": {
       "get": {
-        "description": "The navigation under a prefix: the prefix’s own `_index` as `folder`, the folders below it as their published `_index` describes them, and the items in it. Each of the three is null or empty rather than absent when there is nothing to say. Bodies are deliberately absent. The reserved folder `_singletons/` is listed like any other — `_singletons/<name>` is the one instance of the component `<name>` and reports it as its `schema`, which is how a site reads its settings — while `_schemas/` never appears. `preview=<token>` answers the **drafts**: every document under the prefix that has a current version, `publishedAt: null` for those never published, and the folders drawn from the current `_index` documents. A listing is not one document, so the token is checked for this project and this environment only. It is never cached — `Cache-Control: no-store`, no `ETag`, no 304 — and `preview` and `at` together is a 422.",
+        "description": "The navigation under a prefix: the prefix’s own `_index` as `folder`, the folders below it as their published `_index` describes them, and the items in it. Each of the three is null or empty rather than absent when there is nothing to say. Bodies are deliberately absent. The reserved folder `_singletons/` is listed like any other — `_singletons/<name>` is the one instance of the component `<name>` and reports it as its `schema`, which is how a site reads its settings — while `_schemas/` and `_lakes/` never appear. `preview=<token>` answers the **drafts**: every document under the prefix that has a current version, `publishedAt: null` for those never published, and the folders drawn from the current `_index` documents. A listing is not one document, so the token is checked for this project and this environment only. It is never cached — `Cache-Control: no-store`, no `ETag`, no 304 — and `preview` and `at` together is a 422.",
         "operationId": "delivery.list",
         "parameters": [
           {
             "name": "project",
             "required": true,
             "in": "path",
-            "description": "The project’s slug, as it was created — never its id.",
+            "description": "The project’s slug — its current one, or an old one it still answers to after a rename. Never its id.",
             "schema": {
               "type": "string",
               "pattern": "^[a-z0-9][a-z0-9-]*$",
@@ -10030,7 +11359,7 @@
             "name": "project",
             "required": true,
             "in": "path",
-            "description": "The project’s slug, as it was created — never its id.",
+            "description": "The project’s slug — its current one, or an old one it still answers to after a rename. Never its id.",
             "schema": {
               "type": "string",
               "pattern": "^[a-z0-9][a-z0-9-]*$",
@@ -10347,13 +11676,17 @@
   "info": {
     "title": "Quillet CMS API",
     "description": "Two surfaces, one deployment.\n\n`/api/v1` is the management API: a person signs in and gets a session cookie, and a machine sends an API key over HTTP basic. Every write is validated field by field and refused with a 422 that names each offending input.\n\n`/d/v1` is the delivery API: published content only, one environment, read with a delivery key. Its answers carry an `ETag` and a `Cache-Control`, and a publish invalidates them.",
-    "version": "0.0.0",
+    "version": "1.3.0",
     "contact": {}
   },
   "tags": [
     {
       "name": "auth",
       "description": "Registering, signing in, and the session cookie the dashboard uses."
+    },
+    {
+      "name": "oauth",
+      "description": "Quillet as an OAuth authorization server for MCP assistants: registering a client, approving it, and the token it is issued."
     },
     {
       "name": "projects",
@@ -10420,6 +11753,10 @@
       "description": "Telling another system when content changed: subscriptions, their secrets, and what happened to each delivery."
     },
     {
+      "name": "about",
+      "description": "Which build of Quillet an installation runs."
+    },
+    {
       "name": "health",
       "description": "Liveness and readiness probes."
     }
@@ -10440,6 +11777,24 @@
       }
     },
     "schemas": {
+      "AboutView": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "string"
+          },
+          "revision": {
+            "nullable": true,
+            "type": "string"
+          }
+        },
+        "required": [
+          "version",
+          "revision"
+        ],
+        "additionalProperties": false,
+        "description": "Which build of Quillet this is: the package version a release tags the image with, and the commit it was built from when the build recorded one."
+      },
       "ApiError": {
         "type": "object",
         "properties": {
@@ -10797,6 +12152,69 @@
         ],
         "additionalProperties": false,
         "description": "Which ways in are open: whether the password sign-up form is, and which providers are configured. The dashboard reads it to draw the sign-in page."
+      },
+      "AuthorizeRedirectView": {
+        "type": "object",
+        "properties": {
+          "redirectTo": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "redirectTo"
+        ],
+        "additionalProperties": false,
+        "description": "The approved request’s redirect URI, carrying a one-time code."
+      },
+      "AuthorizeRequestView": {
+        "type": "object",
+        "properties": {
+          "client": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "redirectHost": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "redirectHost"
+            ],
+            "additionalProperties": false
+          },
+          "scopes": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "read",
+                "write",
+                "publish"
+              ]
+            }
+          },
+          "lifetimes": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "30d",
+                "90d",
+                "365d"
+              ]
+            }
+          }
+        },
+        "required": [
+          "client",
+          "scopes",
+          "lifetimes"
+        ],
+        "additionalProperties": false,
+        "description": "A valid authorization request, as the approval page shows it."
       },
       "BaseMismatch": {
         "type": "object",
@@ -12478,6 +13896,37 @@
         "additionalProperties": false,
         "description": "An API key, without its secret."
       },
+      "LakeFieldMeta": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "locale": {
+            "type": "string"
+          },
+          "version": {
+            "type": "number"
+          },
+          "fallbacks": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "missing": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          }
+        },
+        "required": [
+          "key"
+        ],
+        "additionalProperties": false,
+        "description": "Either resolved — `locale`, `version` and `fallbacks` together describe the copy served in the field, `fallbacks` in the encoding `_meta.fallbacks` uses on one document — or `{ key, missing: true }`, meaning the field holds `null`: the copy has nothing published in the locale asked for or the default one, does not exist, or is not a key a lake can hold."
+      },
       "Liveness": {
         "type": "object",
         "properties": {
@@ -12718,6 +14167,27 @@
           "name": {
             "type": "string"
           },
+          "app": {
+            "nullable": true,
+            "type": "string"
+          },
+          "scopes": {
+            "nullable": true,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "content:read",
+                "content:write",
+                "content:publish",
+                "assets:private"
+              ]
+            }
+          },
+          "clientId": {
+            "nullable": true,
+            "type": "string"
+          },
           "expiresAt": {
             "nullable": true,
             "type": "string",
@@ -12753,6 +14223,9 @@
           "id",
           "tokenId",
           "name",
+          "app",
+          "scopes",
+          "clientId",
           "expiresAt",
           "lastUsedAt",
           "createdAt",
@@ -12802,6 +14275,139 @@
         "additionalProperties": false,
         "description": "An import names a target environment that already holds documents — deleted ones included, because a deleted row still owns its key. Nothing was staged. A restore reproduces a state; merging one into live content is what promotion is for. Create a fresh environment and import into that."
       },
+      "NotRevoked": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "string",
+            "enum": [
+              "not_revoked"
+            ]
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "error",
+          "message"
+        ],
+        "additionalProperties": false,
+        "description": "A credential that still works cannot be removed. Revoke it first — a live key or token is evidence of what can reach the project until somebody has decided it should not."
+      },
+      "OAuthClientView": {
+        "type": "object",
+        "properties": {
+          "client_id": {
+            "type": "string"
+          },
+          "client_name": {
+            "type": "string"
+          },
+          "redirect_uris": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "token_endpoint_auth_method": {
+            "type": "string",
+            "enum": [
+              "none"
+            ]
+          },
+          "grant_types": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "authorization_code"
+              ]
+            }
+          },
+          "response_types": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "code"
+              ]
+            }
+          }
+        },
+        "required": [
+          "client_id",
+          "client_name",
+          "redirect_uris",
+          "token_endpoint_auth_method",
+          "grant_types",
+          "response_types"
+        ],
+        "additionalProperties": false,
+        "description": "An OAuth client registered for an MCP assistant. Public: no secret."
+      },
+      "OAuthError": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "string",
+            "enum": [
+              "invalid_request",
+              "invalid_grant",
+              "invalid_client",
+              "unsupported_grant_type"
+            ]
+          },
+          "error_description": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "error",
+          "error_description",
+          "message"
+        ],
+        "additionalProperties": false,
+        "description": "A refusal from the token or revocation endpoint, in RFC 6749’s own shape, which is what an OAuth client reads. `invalid_request`: the request is malformed — not a form, a field missing or repeated — and nothing was spent, so it can be corrected and sent again. `unsupported_grant_type`: only `authorization_code` exists. `invalid_grant`: the code is unknown, expired or used, or was issued for another client, another redirect URI or another verifier; the code is spent either way, so sign in again. `invalid_client`: the client’s registration is gone."
+      },
+      "OAuthRevokeView": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false,
+        "description": "Nothing: the same answer whether or not the token existed."
+      },
+      "OAuthTokenView": {
+        "type": "object",
+        "properties": {
+          "access_token": {
+            "type": "string"
+          },
+          "token_type": {
+            "type": "string",
+            "enum": [
+              "Bearer"
+            ]
+          },
+          "expires_in": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "scope": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "access_token",
+          "token_type",
+          "scope"
+        ],
+        "additionalProperties": false,
+        "description": "An access token: a personal token with the scopes the person approved."
+      },
       "PayloadTooLarge": {
         "type": "object",
         "properties": {
@@ -12846,6 +14452,9 @@
               "session",
               "token"
             ]
+          },
+          "hasPassword": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -12853,10 +14462,11 @@
           "email",
           "name",
           "kind",
-          "via"
+          "via",
+          "hasPassword"
         ],
         "additionalProperties": false,
-        "description": "A signed-in person, and which credential they arrived with."
+        "description": "A signed-in person, which credential they arrived with, and whether the account has a password to change."
       },
       "PersonalTokenView": {
         "type": "object",
@@ -12868,6 +14478,27 @@
             "type": "string"
           },
           "name": {
+            "type": "string"
+          },
+          "app": {
+            "nullable": true,
+            "type": "string"
+          },
+          "scopes": {
+            "nullable": true,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "content:read",
+                "content:write",
+                "content:publish",
+                "assets:private"
+              ]
+            }
+          },
+          "clientId": {
+            "nullable": true,
             "type": "string"
           },
           "expiresAt": {
@@ -12902,6 +14533,9 @@
           "id",
           "tokenId",
           "name",
+          "app",
+          "scopes",
+          "clientId",
           "expiresAt",
           "lastUsedAt",
           "createdAt",
@@ -12956,6 +14590,12 @@
           "slug": {
             "type": "string"
           },
+          "previousSlugs": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
           "name": {
             "type": "string"
           },
@@ -12994,6 +14634,7 @@
         "required": [
           "id",
           "slug",
+          "previousSlugs",
           "name",
           "defaultLocale",
           "locales",
@@ -13685,6 +15326,76 @@
         ],
         "additionalProperties": false,
         "description": "One published document, resolved into the locale asked for."
+      },
+      "ResolvedLake": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "locale": {
+            "type": "string"
+          },
+          "fields": {
+            "type": "object",
+            "additionalProperties": {}
+          },
+          "_meta": {
+            "$ref": "#/components/schemas/ResolvedLakeMeta"
+          }
+        },
+        "required": [
+          "name",
+          "locale",
+          "fields",
+          "_meta"
+        ],
+        "additionalProperties": false,
+        "description": "A published data lake resolved into one locale: each field holds its copy’s content exactly as `content/<key>?locale=&refs=0` serves it, or null, in the order the lake stores them."
+      },
+      "ResolvedLakeMeta": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "number"
+          },
+          "publishedAt": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+            "example": "2026-01-31T12:00:00.000Z"
+          },
+          "contentHash": {
+            "type": "string"
+          },
+          "fields": {
+            "type": "object",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/LakeFieldMeta"
+            }
+          },
+          "assets": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ResolvedAssetReference"
+            }
+          },
+          "assetsTruncated": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          }
+        },
+        "required": [
+          "version",
+          "publishedAt",
+          "contentHash",
+          "fields",
+          "assets"
+        ],
+        "additionalProperties": false,
+        "description": "The lake’s published version and instant, the hash the ETag is taken from, and per field the copy, locale and version that answered. `assets` covers `{ \"$asset\" }` pointers in json copies only."
       },
       "ResolvedMeta": {
         "type": "object",

@@ -1,4 +1,4 @@
-import type { components } from '../api/schema.js'
+import type { components, paths } from '../api/schema.js'
 
 type Schemas = components['schemas']
 
@@ -25,6 +25,22 @@ export type Asset = InlinedAsset & { originUrl: string | null }
 export interface Document<T = unknown> extends Omit<ResolvedDocument, 'content' | '_meta'> {
   content: T
   _meta: ResolvedMeta
+}
+
+/**
+ * The lake route's answer, taken from the route rather than a component name so
+ * this alias does not depend on what the API calls its schema.
+ */
+type LakeAnswer =
+  paths['/d/v1/{project}/{env}/lake/{name}']['get']['responses'][200]['content']['application/json']
+export type LakeMeta = LakeAnswer['_meta']
+/** Either the copy that answered a field, or `{ key, missing: true }` for a `null` one. */
+export type LakeFieldMeta = LakeMeta['fields'][string]
+
+/** A published data lake; a field is `null` when its copy has nothing published in the locale or the default one. */
+export interface Lake<T = Record<string, unknown>> extends Omit<LakeAnswer, 'fields' | '_meta'> {
+  fields: T
+  _meta: LakeMeta
 }
 
 /** `tree()`'s answer: a listing nested by folder path. */
