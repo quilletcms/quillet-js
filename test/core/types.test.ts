@@ -35,4 +35,11 @@ describe('wire types', () => {
     expectTypeOf<Lake['_meta']['fields'][string]>().toEqualTypeOf<LakeFieldMeta>()
     expectTypeOf<LakeFieldMeta['key']>().toEqualTypeOf<string>()
   })
+
+  it('a lake has always published, and a field meta is one object with optional parts', () => {
+    expectTypeOf<Lake['_meta']['publishedAt']>().toEqualTypeOf<string>()
+    expectTypeOf<LakeFieldMeta['missing']>().toEqualTypeOf<true | undefined>()
+    expectTypeOf<LakeFieldMeta['locale']>().toEqualTypeOf<string | undefined>()
+    expectTypeOf<LakeFieldMeta['version']>().toEqualTypeOf<number | undefined>()
+  })
 })
