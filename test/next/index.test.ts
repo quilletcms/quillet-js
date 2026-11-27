@@ -3,6 +3,7 @@ import { assetRoute, quilletNext, tagsFor, withNextCache } from '../../src/next/
 import { fakeFetch, jsonResponse } from '../helpers/fake-fetch.js'
 import { testConfig } from '../helpers/config.js'
 import document from '../fixtures/document.json' with { type: 'json' }
+import lake from '../fixtures/lake.json' with { type: 'json' }
 
 const env = {
   QUILLET_API_URL: 'https://cms.test',
@@ -144,6 +145,18 @@ describe('quilletNext', () => {
     expect(init.next?.tags).toContain('quillet:landing/hero')
     expect(init.next?.revalidate).toBe(300)
   })
+
+  it('tags a lake read made through the client', async () => {
+    const { fetch, calls } = fakeFetch(() => jsonResponse(lake))
+    const q = quilletNext({ fetch }, { cwd: '/', env })
+    await q.lake('checkout-errors', { locale: 'uk-UA' })
+    expect((calls[0].init as { next?: { tags: string[] } }).next?.tags).toEqual([
+      'quillet',
+      'quillet:acme/main',
+      'quillet:lake:checkout-errors',
+      'quillet:lakes:acme/main',
+    ])
+  })
 })
 
 describe('assetRoute', () => {
@@ -193,6 +206,48 @@ describe('tagsFor on a search URL', () => {
       'quillet:search/main',
       'quillet:search:search/main',
     ])
+    expect(calls[1].init.cache).toBe('no-store')
+    expect((calls[1].init as { next?: unknown }).next).toBeUndefined()
+  })
+})
+
+describe('tagsFor on a lake URL', () => {
+  it('tags a lake by name and with the one tag every lake shares', () => {
+    const tags = tagsFor(
+      new URL('https://cms.test/d/v1/acme/main/lake/checkout-errors?locale=uk-UA'),
+      'acme',
+      'main',
+    )
+    expect(tags).toEqual([
+      'quillet',
+      'quillet:acme/main',
+      'quillet:lake:checkout-errors',
+      'quillet:lakes:acme/main',
+    ])
+    expect(
+      tagsFor(new URL('https://cms.test/d/v1/acme/main/lake/checkout-errors'), 'acme', 'main'),
+    ).toEqual(tags)
+  })
+
+  it('is a read Next stores, and a project named lake is still not one', async () => {
+    const { fetch, calls } = fakeFetch(() => jsonResponse(lake))
+    const wrapped = withNextCache(fetch, 'lake', 'main')
+    await wrapped('https://cms.test/d/v1/lake/main/lake/checkout-errors?locale=uk-UA')
+    // The asset bytes route of a project named `lake` must never look like a
+    // lake read: the whole prefix is anchored, and a private file's bytes must
+    // not reach the data cache.
+    await wrapped('https://cms.test/d/v1/lake/assets/aaaaaaaaaaaaaaaaaaaaaaaaaa')
+    expect(
+      (calls[0].init as { next?: { tags: string[]; revalidate: number | false } }).next,
+    ).toEqual({
+      tags: [
+        'quillet',
+        'quillet:lake/main',
+        'quillet:lake:checkout-errors',
+        'quillet:lakes:lake/main',
+      ],
+      revalidate: 60,
+    })
     expect(calls[1].init.cache).toBe('no-store')
     expect((calls[1].init as { next?: unknown }).next).toBeUndefined()
   })

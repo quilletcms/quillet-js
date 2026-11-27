@@ -18,31 +18,38 @@ interface Routes {
   content: string
   list: string
   search: string
+  lake: string
 }
 
 /**
- * The three cacheable routes, spelled out in full.
+ * The four cacheable routes, spelled out in full.
  *
- * Anchoring on the whole prefix rather than on `/content/` anywhere in the path
- * is what keeps a project named `content` from making the asset bytes route,
- * `/d/v1/content/assets/<id>`, look like a document read — which would put a
- * private file's bytes in Next's data cache under a nonsense tag.
+ * Anchoring on the whole prefix rather than on `/content/` or `/lake/` anywhere
+ * in the path is what keeps a project named `content` or `lake` from making the
+ * asset bytes route, `/d/v1/<project>/assets/<id>`, look like a read — which
+ * would put a private file's bytes in Next's data cache under a nonsense tag.
  */
 function routesFor(project: string, env: string): Routes {
   const root = `/d/v1/${project}/${env}`
-  return { content: `${root}/content/`, list: `${root}/list`, search: `${root}/search` }
+  return {
+    content: `${root}/content/`,
+    list: `${root}/list`,
+    search: `${root}/search`,
+    lake: `${root}/lake/`,
+  }
 }
 
-/** A document read, a listing or a search — the three answers worth storing, and the three that are JSON. */
+/** A document read, a listing, a search or a lake — the four answers worth storing, and the four that are JSON. */
 function isRead(url: URL, routes: Routes): boolean {
   return (
     url.pathname.startsWith(routes.content) ||
     url.pathname === routes.list ||
-    url.pathname === routes.search
+    url.pathname === routes.search ||
+    url.pathname.startsWith(routes.lake)
   )
 }
 
-/** `quillet`, the project and environment, and the key, list prefix or search the URL names (spec §8). */
+/** `quillet`, the project and environment, and the key, list prefix, search or lake the URL names (spec §8). */
 export function tagsFor(url: URL, project: string, env: string): string[] {
   const base = ['quillet', `quillet:${project}/${env}`]
   const routes = routesFor(project, env)
@@ -56,12 +63,23 @@ export function tagsFor(url: URL, project: string, env: string): string[] {
   // `revalidateTag('quillet:search:<project>/<env>')` on any
   // `content.published`, `content.unpublished` or `content.deleted` envelope.
   if (url.pathname === routes.search) return [...base, `quillet:search:${project}/${env}`]
+  // A lake is tagged by name, and also with one tag every lake in the
+  // environment shares: a webhook envelope names the copy that changed, and a
+  // site cannot work out which lakes hold it. A site's webhook endpoint calls
+  // `revalidateTag('quillet:lakes:<project>/<env>')` on any `content.published`,
+  // `content.unpublished` or `content.deleted` envelope.
+  if (url.pathname.startsWith(routes.lake))
+    return [
+      ...base,
+      `quillet:lake:${decodeURIComponent(url.pathname.slice(routes.lake.length))}`,
+      `quillet:lakes:${project}/${env}`,
+    ]
   return base
 }
 
 /**
- * Wraps a fetch so Next's data cache stores every content read and listing for
- * `revalidate` seconds under its tags.
+ * Wraps a fetch so Next's data cache stores every content read, listing, search
+ * and lake read for `revalidate` seconds under its tags.
  *
  * Nothing else goes in. The same fetch carries the asset proxy's byte
  * requests, and those must not be stored: the data cache would hold a private
