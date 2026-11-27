@@ -281,8 +281,10 @@ revalidate, while what invalidates all of them is the same event — call
 `content.published`, `content.unpublished` or `content.deleted`. Do the same for lakes: call
 `revalidateTag('quillet:lakes:<project>/<env>')` on any `content.published`, `content.unpublished`
 or `content.deleted` envelope — the envelope names the copy that changed, not the lakes that hold
-it. Only content reads, lakes, listings and searches are cached: asset bytes and a pinned `at=`
-read are fetched `no-store`, so no private file's bytes are ever stored there.
+it. The calls above are written in Next 15's form; Next 16 requires a second argument,
+`revalidateTag(tag, { expire: 0 })`. Only content reads, lakes, listings and searches are cached:
+asset bytes, a pinned `at=` read and a `preview` read are fetched `no-store`, so no private file's
+bytes and no draft are ever stored there.
 Next's data cache is the cache; the SDK's own is off. Next caches nothing unless told, so every
 read is stored for `revalidate` seconds — 60 by default, `quilletNext({}, { revalidate: false })`
 to keep it until a tag is revalidated.
