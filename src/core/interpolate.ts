@@ -48,18 +48,13 @@ export function interpolate(text: string, vars: Vars, options: InterpolateOption
 }
 
 /**
- * Interpolation over a whole delivered document: the body string of an `md` or
- * `text` document, every string at any depth of a `json` one. Never `_meta`,
- * never the fields of an inlined asset. Returns a new document.
+ * Interpolation over any delivered value: every string at any depth, never the
+ * fields of an inlined asset. `options.path` is where the value sits, so an error
+ * names the path from there. Returns a new value.
  */
-export function applyVars<T>(
-  document: Document<T>,
-  vars: Vars,
-  options: { missing?: Missing } = {},
-): Document<T> {
-  const key = document.key
+export function interpolateValue<T>(value: T, vars: Vars, options: InterpolateOptions = {}): T {
   const apply = (value: unknown, path: string): unknown => {
-    if (typeof value === 'string') return interpolate(value, vars, { ...options, key, path })
+    if (typeof value === 'string') return interpolate(value, vars, { ...options, path })
     if (isAsset(value)) return value
     if (Array.isArray(value))
       return value.map((v, i) => apply(v, path ? `${path}.${i}` : String(i)))
@@ -73,5 +68,24 @@ export function applyVars<T>(
     }
     return value
   }
-  return { ...document, content: apply(document.content, '') as T }
+  return apply(value, options.path ?? '') as T
+}
+
+/**
+ * Interpolation over a whole delivered document: the body string of an `md` or
+ * `text` document, every string at any depth of a `json` one. Never `_meta`,
+ * never the fields of an inlined asset. Returns a new document.
+ */
+export function applyVars<T>(
+  document: Document<T>,
+  vars: Vars,
+  options: { missing?: Missing } = {},
+): Document<T> {
+  return {
+    ...document,
+    content: interpolateValue(document.content, vars, {
+      missing: options.missing,
+      key: document.key,
+    }),
+  }
 }
