@@ -112,7 +112,8 @@ field names, each value what `get` would answer as `content` for that copy with 
 string for `text` and `md`, the merged object for `json` — in the locale asked for, falling back
 field by field to the default. A field is `null` when its copy has nothing published there or in
 the default locale, or does not exist; `_meta.fields[name]` then says `missing: true`. Fields
-arrive in the order the lake stores them.
+arrive in the order the lake stores them, but the order carries no meaning: reordering alone does
+not change the answer's ETag, so a cached read may keep the previous order.
 
 Options are `locale` (the configured one by default), `vars` and `missing`. The last two apply to
 every string of every field as they do in `get`. There is no `at`, `preview` or `refs`: the API
@@ -123,7 +124,7 @@ A read is cached like a document, under its URL, with the same ETag revalidation
 `q.invalidate(key)` drops every cached lake as well as `key`, since any copy may sit in any lake.
 
 The generated types file carries a `Lakes` interface, one property per published lake (`--draft`
-for every lake's current version); every field is `| null`. An environment that already has a
+for every lake's current version); every field may be `null`. An environment that already has a
 component named `lakes` gets the map under the name `Lakes2` instead of `Lakes`.
 
 ## Preview drafts
@@ -332,7 +333,8 @@ already, such as one whose publish failed, run `gh workflow run publish.yml -f t
 - `q.lake(name, { locale, vars, missing })` loads a published data lake in one request, cached and
   revalidated like `get`; `Lake<T>`, `LakeMeta` and `LakeFieldMeta` type it, and the generated
   `Lakes` interface fills `T`. Next tags a lake read `quillet:lake:<name>` and
-  `quillet:lakes:<project>/<env>`.
+  `quillet:lakes:<project>/<env>`. `q.invalidate(key)` now also drops every cached lake, since any
+  copy may sit in any lake. New exports: `LakeOptions` and `LAKE_NAME_PATTERN`.
 
 ### 1.0.0
 

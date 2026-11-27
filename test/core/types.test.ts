@@ -36,6 +36,14 @@ describe('wire types', () => {
     expectTypeOf<LakeFieldMeta['key']>().toEqualTypeOf<string>()
   })
 
+  it('keys a typed lake’s field meta by its field names, and an untyped one by any name', () => {
+    type Typed = Lake<{ done: string | null; cardDeclined: string | null }>
+    expectTypeOf<keyof Typed['_meta']['fields']>().toEqualTypeOf<'done' | 'cardDeclined'>()
+    expectTypeOf<Typed['_meta']['fields']['done']>().toEqualTypeOf<LakeFieldMeta>()
+    expectTypeOf<Typed['_meta']['version']>().toEqualTypeOf<number>()
+    expectTypeOf<Lake['_meta']['fields']>().toEqualTypeOf<Record<string, LakeFieldMeta>>()
+  })
+
   it('a lake has always published, and a field meta is one object with optional parts', () => {
     expectTypeOf<Lake['_meta']['publishedAt']>().toEqualTypeOf<string>()
     expectTypeOf<LakeFieldMeta['missing']>().toEqualTypeOf<true | undefined>()

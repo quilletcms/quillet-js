@@ -143,7 +143,8 @@ describe('lake', () => {
     const q = createClient(testConfig({ fetch, cache: { ttl: 600 } }))
     const first = await q.lake<CheckoutErrors>('checkout-errors')
     first.fields.done = 'mutated'
-    delete first._meta.fields.done
+    // Typed, the field's meta is always there; a caller who removes it anyway does it untyped.
+    delete (first._meta.fields as Record<string, unknown>).done
     const second = await q.lake<CheckoutErrors>('checkout-errors')
     expect(calls).toHaveLength(1)
     expect(second.fields.done).toBe(lake.fields.done)
