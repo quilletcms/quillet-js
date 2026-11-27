@@ -34,7 +34,12 @@ export interface Document<T = unknown> extends Omit<ResolvedDocument, 'content' 
 type LakeAnswer =
   paths['/d/v1/{project}/{env}/lake/{name}']['get']['responses'][200]['content']['application/json']
 export type LakeMeta = LakeAnswer['_meta']
-/** Either the copy that answered a field, or `{ key, missing: true }` for a `null` one. */
+/**
+ * One object type, not a union: `key` is always there; `locale`, `version` and
+ * `fallbacks` are present when a copy answered the field; `missing: true` is set
+ * only for a `null` field. Narrowing on `missing` therefore does not make the
+ * other three required — check the one you read.
+ */
 export type LakeFieldMeta = LakeMeta['fields'][string]
 
 /** A published data lake; a field is `null` when its copy has nothing published in the locale or the default one. */

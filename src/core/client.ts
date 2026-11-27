@@ -170,9 +170,9 @@ export function createClient(config: QuilletConfig, deps: ClientDependencies = {
    *
    * It takes **no `at`, no `preview` and no `refs`**: the API refuses the first
    * two with a 422, as it does on `search`, and never follows a copy's own
-   * `{ $ref }`s — a field is what `refs=0` answers, so the answer stays bounded
-   * by its field count — and offering an option whose only outcome is a 422 or
-   * nothing at all is offering a mistake.
+   * `{ $ref }`s. There is no `refs` because a field is what `refs=0` answers,
+   * which keeps the answer bounded by its field count. Offering an option whose
+   * only outcome is a 422 or nothing at all is offering a mistake.
    *
    * Cacheable like a document, under its URL. `{{ variables }}` are applied
    * after the store, so a read with `vars` never writes its values into it, and
