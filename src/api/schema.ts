@@ -630,6 +630,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{project}/envs/{env}/lakes/{name}/fields": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read the fields of a data lake, and each copy’s state in every locale
+         * @description The fields of the data lake `_lakes/{name}` as its **current** version holds them — the draft head, what an editor is looking at — in the order the lake stores them, each with the copy it points at in every project locale. The states describe what delivery would serve. `published`: the locale has its own published version of the copy. `draft`: the locale has a row with no published version, so delivery falls back to the default locale or answers null. `inherited`: the locale has no row, and delivery answers the default locale’s published version. `missing`: nothing is published in the locale or the default one, and delivery answers null. `preview` is the string delivery would serve there, trimmed and cut to 120 characters; it is absent for a json copy and for `missing`. A copy with no live row in any locale, or a key a lake cannot hold, is `exists: false` with no locales. Answered from a fixed number of queries however many fields the lake has. 404 when the lake has no document; 422 on `name` for a name no lake could have.
+         */
+        get: operations["documents.lakeFields"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{project}/envs/{env}/preview-tokens": {
         parameters: {
             query?: never;
@@ -919,7 +939,7 @@ export interface paths {
         };
         /**
          * Generate TypeScript types for every schema
-         * @description One `.d.ts` for the whole environment: an interface per schema, named after it in PascalCase, a `Ref<T>` for the reference properties, and a `Schemas` map from each schema’s name to its type. Every component is one named interface, and an embedded component is that interface by name. Each one leads with `_component?: '<name>'`, from the `const` the API compiles the schema with. A block list naming two or more components requires that marker on every block, so that one is typed as an intersection per member — `((Hero & {_component: 'hero'}) | (Cta & {_component: 'cta'}))[]` — which a site can `switch` on, rule a name out of, and have checked for a case it forgot. `richtext` and `code` fields are `string`, as are `date`, `date-time`, `uri` and `email`; an image, video or file field is `Asset`; a link field is the declared `Link`. `order`, `preview`, `singleton`, `translatable`, `language`, `default`, `minItems` and `maxItems` are annotations and rules this file ignores — a consumer that wants the defaults applied reads `quillet/schemas/*.json`, which is the one place they live. A singleton has no type of its own: the site reads `_singletons/settings` as `Settings`. Published versions by default — what a build against delivery should be typed by — and the drafts with `draft=1`. The `ETag` is taken from the versions the file was generated from, so a client that already has the file spends a 304 to find out nothing has changed. Never stored: the answer follows the drafts, and there is no shared cache this belongs in.
+         * @description One `.d.ts` for the whole environment: an interface per schema, named after it in PascalCase, a `Ref<T>` for the reference properties, and a `Schemas` map from each schema’s name to its type. Every component is one named interface, and an embedded component is that interface by name. Each one leads with `_component?: '<name>'`, from the `const` the API compiles the schema with. A block list naming two or more components requires that marker on every block, so that one is typed as an intersection per member — `((Hero & {_component: 'hero'}) | (Cta & {_component: 'cta'}))[]` — which a site can `switch` on, rule a name out of, and have checked for a case it forgot. `richtext` and `code` fields are `string`, as are `date`, `date-time`, `uri` and `email`; an image, video or file field is `Asset`; a link field is the declared `Link`. `order`, `preview`, `singleton`, `translatable`, `language`, `default`, `minItems` and `maxItems` are annotations and rules this file ignores — a consumer that wants the defaults applied reads `quillet/schemas/*.json`, which is the one place they live. A singleton has no type of its own: the site reads `_singletons/settings` as `Settings`. A `Lakes` map follows `Schemas`: one property per data lake, an object of its fields, each `string | null` for a text or md copy, the bound `Schemas['<name>'] | null` for a json copy, `unknown | null` otherwise, and `null` for a copy that does not exist. Published versions by default — what a build against delivery should be typed by — and the drafts with `draft=1`. The `ETag` is taken from the versions the file was generated from, so a client that already has the file spends a 304 to find out nothing has changed. Never stored: the answer follows the drafts, and there is no shared cache this belongs in.
          */
         get: operations["schemas.types"];
         put?: never;
@@ -2129,6 +2149,12 @@ export interface components {
              */
             revokedAt: string | null;
         };
+        /** @description What a site reading the lake gets in this locale. `published`: this locale has its own published version of the copy. `draft`: it has a row with no published version, so delivery falls back to the default locale or answers null. `inherited`: it has no row, and delivery answers the default locale’s published version. `missing`: nothing is published here or in the default locale, and delivery answers null. `preview` is the string delivery would serve, trimmed and cut to 120 characters — absent for a json copy and for `missing`. */
+        LakeFieldLocale: {
+            /** @enum {string} */
+            state: "published" | "draft" | "inherited" | "missing";
+            preview?: string;
+        };
         /** @description Either resolved — `locale`, `version` and `fallbacks` together describe the copy served in the field, `fallbacks` in the encoding `_meta.fallbacks` uses on one document — or `{ key, missing: true }`, meaning the field holds `null`: the copy has nothing published in the locale asked for or the default one, does not exist, or is not a key a lake can hold. */
         LakeFieldMeta: {
             key: string;
@@ -2137,6 +2163,25 @@ export interface components {
             fallbacks?: string[];
             /** @enum {boolean} */
             missing?: true;
+        };
+        /** @description One field and the copy it points at. `exists` is whether the copy has a live row in any locale; `type` and `title` come from its default-locale row, otherwise from the first. A copy that does not exist — or a key a lake cannot hold — is `exists: false` with `type` and `title` null and no locales. */
+        LakeFieldView: {
+            name: string;
+            key: string;
+            exists: boolean;
+            /** @enum {string|null} */
+            type: "json" | "md" | "text" | null;
+            title: string | null;
+            locales: {
+                [key: string]: components["schemas"]["LakeFieldLocale"];
+            };
+        };
+        /** @description The lake’s current version (the draft head) and its fields in the order the lake stores them, each with its copy’s state in every project locale. */
+        LakeFieldsView: {
+            name: string;
+            version: number;
+            publishedVersion: number | null;
+            fields: components["schemas"]["LakeFieldView"][];
         };
         /** @description The process is up and serving. */
         Liveness: {
@@ -5694,6 +5739,78 @@ export interface operations {
             };
         };
     };
+    "documents.lakeFields": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A data lake’s name — the segment after `_lakes/`, never the whole key. */
+                name: string;
+                /** @description The project’s slug — its current one, or an old one it still answers to after a rename. Never its id. */
+                project: string;
+                /** @description The environment’s key within the project. */
+                env: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The lake’s current version and its fields. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LakeFieldsView"];
+                };
+            };
+            /** @description No credential was sent, or the one that was is not recognised. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The credential is real but is not allowed to do this. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description No such resource, or none this credential is allowed to know about. On the public bytes route there is no credential at all, so it is also the answer to an id that is not one, to an asset in another project and to a project that does not exist — one answer, because telling them apart would tell a stranger which ids are worth guessing. It carries `Cache-Control: no-store`, so a miss is never the copy a CDN keeps. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The request was understood and refused, field by field. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationError"];
+                };
+            };
+            /** @description Something went wrong on our side. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Internal"];
+                };
+            };
+        };
+    };
     "environments.previewToken": {
         parameters: {
             query?: never;
@@ -6917,7 +7034,7 @@ export interface operations {
             /** @description A TypeScript module declaring a type for every schema. */
             200: {
                 headers: {
-                    /** @description Weak, and over the schema versions the file was generated from. */
+                    /** @description Weak, and over the schema and lake versions the file was generated from. */
                     ETag?: string;
                     /** @description `no-store`, always: the management API serves drafts. */
                     "Cache-Control"?: string;
@@ -6930,7 +7047,7 @@ export interface operations {
             /** @description The copy the caller already holds is current. The `ETag` is the one to send back next time, and `Cache-Control` is the same `no-store` as on a 200 — a 304 that dropped it would invite a cache to hold an answer that follows drafts. */
             304: {
                 headers: {
-                    /** @description Weak, and over the schema versions the file was generated from. */
+                    /** @description Weak, and over the schema and lake versions the file was generated from. */
                     ETag?: string;
                     /** @description `no-store`, always: the management API serves drafts. */
                     "Cache-Control"?: string;
