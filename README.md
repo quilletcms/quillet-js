@@ -93,6 +93,40 @@ than 200 only where a fallback locale was merged in. An answer is cached like a 
 URL that carries every parameter that changes it. A project with search turned off answers **404**,
 which arrives as a `NotFoundError`: the route does not exist for it.
 
+## Data lakes
+
+```ts
+import type { Lakes } from './quillet'
+
+const errors = await q.lake<Lakes['checkout-errors']>('checkout-errors', {
+  locale: 'uk-UA',
+  vars: { name: 'Ada' },
+})
+errors.fields.done // "Готово"
+errors.fields.greeting // "Дякуємо, Ada!"
+errors._meta.fields.done // { key: 'common/done', locale: 'uk-UA', version: 3, fallbacks: [] }
+```
+
+A data lake is a named set of copies the CMS serves as one file: `fields` is keyed by the lake's
+field names, each value what `get` would answer as `content` for that copy with `refs: 0` — a
+string for `text` and `md`, the merged object for `json` — in the locale asked for, falling back
+field by field to the default. A field is `null` when its copy has nothing published there or in
+the default locale, or does not exist; `_meta.fields[name]` then says `missing: true`. Fields
+arrive in the order the lake stores them, but the order carries no meaning: reordering alone does
+not change the answer's ETag, so a cached read may keep the previous order.
+
+Options are `locale` (the configured one by default), `vars` and `missing`. The last two apply to
+every string of every field as they do in `get`. There is no `at`, `preview` or `refs`: the API
+refuses the first two and follows no references inside a copy. The name is one key segment, checked
+before any request.
+
+A read is cached like a document, under its URL, with the same ETag revalidation and retries.
+`q.invalidate(key)` drops every cached lake as well as `key`, since any copy may sit in any lake.
+
+The generated types file carries a `Lakes` interface, one property per published lake (`--draft`
+for every lake's current version); every field may be `null`. An environment that already has a
+component named `lakes` gets the map under the name `Lakes2` instead of `Lakes`.
+
 ## Preview drafts
 
 `get`, `list`, `tree` and `walk` all take a `preview` token, minted by the Quillet dashboard's
@@ -225,7 +259,9 @@ QUILLET_MANAGEMENT_KEY=cli_…:… npx quillet-sdk types --out src/quillet.d.ts
 
 Generates an interface per schema and a `Schemas` map from your environment, using a `cli` key
 with `content:read`. Runs in `prebuild`; a second run answers a 304 and rewrites nothing. Then
-`q.get<Schemas['hero']>('landing/hero')`.
+`q.get<Schemas['hero']>('landing/hero')`. The file also has a `Lakes` map (`Lakes2` in an
+environment that already has a component named `lakes`), so
+`q.lake<Lakes['checkout-errors']>('checkout-errors')`.
 
 ## Next.js
 
@@ -236,14 +272,19 @@ export const q = quilletNext()
 ```
 
 Every read is tagged `quillet`, `quillet:<project>/<env>` and `quillet:<key>` (or
-`quillet:list:<prefix>`, or `quillet:search:<project>/<env>`), so
-`revalidateTag('quillet:docs/intro')` refreshes one page and `revalidateTag('quillet')` everything.
-Every search shares one tag rather than having one per query string: the queries are unbounded and
-a site cannot enumerate them to revalidate, while what invalidates all of them is the same event —
-call `revalidateTag('quillet:search:<project>/<env>')` from your webhook endpoint on any
-`content.published`, `content.unpublished` or `content.deleted`. Only content reads, listings and
-searches are cached: asset bytes and a pinned `at=` read are fetched `no-store`, so no private
-file's bytes are ever stored there.
+`quillet:list:<prefix>`, or `quillet:search:<project>/<env>`, or `quillet:lake:<name>` and
+`quillet:lakes:<project>/<env>`, both on a lake read), so `revalidateTag('quillet:docs/intro')`
+refreshes one page and `revalidateTag('quillet')` everything. Every search shares one tag rather
+than having one per query string: the queries are unbounded and a site cannot enumerate them to
+revalidate, while what invalidates all of them is the same event — call
+`revalidateTag('quillet:search:<project>/<env>')` from your webhook endpoint on any
+`content.published`, `content.unpublished` or `content.deleted`. Do the same for lakes: call
+`revalidateTag('quillet:lakes:<project>/<env>')` on any `content.published`, `content.unpublished`
+or `content.deleted` envelope — the envelope names the copy that changed, not the lakes that hold
+it. The calls above are written in Next 15's form; Next 16 requires a second argument,
+`revalidateTag(tag, { expire: 0 })`. Only content reads, lakes, listings and searches are cached:
+asset bytes, a pinned `at=` read and a `preview` read are fetched `no-store`, so no private file's
+bytes and no draft are ever stored there.
 Next's data cache is the cache; the SDK's own is off. Next caches nothing unless told, so every
 read is stored for `revalidate` seconds — 60 by default, `quilletNext({}, { revalidate: false })`
 to keep it until a tag is revalidated.
@@ -288,6 +329,14 @@ Nothing publishes on its own: pushing a tag starts no workflow. To publish a tag
 already, such as one whose publish failed, run `gh workflow run publish.yml -f tag=v1.0.0`.
 
 ## Changelog
+
+### 1.1.0
+
+- `q.lake(name, { locale, vars, missing })` loads a published data lake in one request, cached and
+  revalidated like `get`; `Lake<T>`, `LakeMeta` and `LakeFieldMeta` type it, and the generated
+  `Lakes` interface fills `T`. Next tags a lake read `quillet:lake:<name>` and
+  `quillet:lakes:<project>/<env>`. `q.invalidate(key)` now also drops every cached lake, since any
+  copy may sit in any lake. New exports: `LakeOptions` and `LAKE_NAME_PATTERN`.
 
 ### 1.0.0
 

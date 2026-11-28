@@ -14,6 +14,13 @@ export const KEY_PATTERN = new RegExp(`^(?:${SINGLETON}|${SEGMENT}(/${SEGMENT})*
 /** A folder prefix: empty, segments each ending in `/`, or the reserved `_singletons/` alone. */
 export const PREFIX_PATTERN = new RegExp(`^(?:_singletons/|(${SEGMENT}/)*)$`)
 
+/**
+ * A data lake's name: one key segment, so `checkout.v2` and `a_b` are names while a
+ * slash, an upper-case letter or a leading `_` or `.` are not. `_lakes/<name>` is the
+ * key a webhook names a lake by, never the name the route takes.
+ */
+export const LAKE_NAME_PATTERN = new RegExp(`^${SEGMENT}$`)
+
 export function assertKey(key: string): void {
   if (KEY_PATTERN.test(key)) return
   throw new QuilletError(
@@ -27,5 +34,13 @@ export function assertPrefix(prefix: string): void {
   throw new QuilletError(
     `Not a folder prefix: "${prefix}". A prefix is empty or ends in a slash, like docs/ or docs/guides/.`,
     { status: 0, code: 'invalid_prefix' },
+  )
+}
+
+export function assertLakeName(name: string): void {
+  if (LAKE_NAME_PATTERN.test(name)) return
+  throw new QuilletError(
+    `Not a data lake name: "${name}". A name is one segment of lower-case letters, digits, dots, hyphens and underscores, like checkout-errors.`,
+    { status: 0, code: 'invalid_lake_name' },
   )
 }

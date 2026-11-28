@@ -3,6 +3,7 @@ export { WALK_DEPTH } from './client.js'
 export type {
   ClientDependencies,
   GetOptions,
+  LakeOptions,
   ListOptions,
   QuilletClient,
   WalkEntry,
@@ -18,7 +19,7 @@ export type { InterpolateOptions, Missing, VarValue, Vars } from './interpolate.
 export { headingSlug, headingSlugs, renderMarkdown } from './markdown.js'
 export type { MarkdownOptions } from './markdown.js'
 export { ASSET_ID_PATTERN, isAsset, isRef, walk } from './body.js'
-export { KEY_PATTERN, PREFIX_PATTERN } from './keys.js'
+export { KEY_PATTERN, LAKE_NAME_PATTERN, PREFIX_PATTERN } from './keys.js'
 export {
   ConfigError,
   MissingVariableError,
@@ -39,6 +40,9 @@ export type {
   FolderMeta,
   FolderNode,
   InlinedAsset,
+  Lake,
+  LakeFieldMeta,
+  LakeMeta,
   Listing,
   ListingItem,
   MarkdownAssetRef,

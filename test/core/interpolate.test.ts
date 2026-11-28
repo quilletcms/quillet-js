@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { MissingVariableError } from '../../src/core/errors.js'
-import { applyVars, interpolate, type Vars } from '../../src/core/interpolate.js'
+import { applyVars, interpolate, interpolateValue, type Vars } from '../../src/core/interpolate.js'
 import type { Document } from '../../src/core/types.js'
 import fixture from '../fixtures/document.json' with { type: 'json' }
 
@@ -73,6 +73,16 @@ describe('applyVars', () => {
   it('names the document and path when told to throw', () => {
     expect(() => applyVars(doc, {}, { missing: 'throw' })).toThrow(
       expect.objectContaining({ key: 'landing/hero', path: 'title', variable: 'user.name' }),
+    )
+  })
+
+  it('interpolateValue walks any value and reports paths from where it starts', () => {
+    expect(interpolateValue({ a: ['x {{ n }}'], b: null }, { n: 1 })).toEqual({
+      a: ['x 1'],
+      b: null,
+    })
+    expect(() => interpolateValue({ a: ['{{ m }}'] }, {}, { missing: 'throw', key: 'k' })).toThrow(
+      expect.objectContaining({ variable: 'm', key: 'k', path: 'a.0' }),
     )
   })
 })

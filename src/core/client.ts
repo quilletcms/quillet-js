@@ -1,8 +1,8 @@
 import { assetUrl, convertAssets, proxyPath, signedUrl, srcset } from './assets.js'
 import { ResponseCache } from './cache.js'
 import { errorFromResponse } from './errors.js'
-import { applyVars, type Missing, type Vars } from './interpolate.js'
-import { assertKey, assertPrefix } from './keys.js'
+import { applyVars, interpolateValue, type Missing, type Vars } from './interpolate.js'
+import { assertKey, assertLakeName, assertPrefix } from './keys.js'
 import { basicAuth } from './auth.js'
 import { type MarkdownOptions, renderMarkdown } from './markdown.js'
 import { deliveryUrl, requestWithRetry } from './transport.js'
@@ -10,6 +10,7 @@ import type {
   Document,
   FolderMeta,
   FolderNode,
+  Lake,
   Listing,
   ListingItem,
   MarkdownAssetRef,
@@ -28,6 +29,14 @@ export interface GetOptions {
   /** How many levels of `{ $ref }` to inline, 0 to 5. */
   refs?: number
   /** Values for `{{ variables }}` in the body (spec §6.1). */
+  vars?: Vars
+  /** What an unknown variable becomes; `keep` by default. */
+  missing?: Missing
+}
+
+export interface LakeOptions {
+  locale?: string
+  /** Values for `{{ variables }}`, applied to every string of every field. */
   vars?: Vars
   /** What an unknown variable becomes; `keep` by default. */
   missing?: Missing
@@ -74,6 +83,7 @@ export interface QuilletClient {
   search(q: string, options?: SearchOptions): Promise<SearchResult>
   walk<T = unknown>(prefix?: string, options?: WalkOptions): AsyncIterable<WalkEntry<T>>
   tree(prefix?: string, options?: ListOptions): Promise<FolderNode>
+  lake<T = Record<string, unknown>>(name: string, options?: LakeOptions): Promise<Lake<T>>
   invalidate(key?: string): void
   /** `renderMarkdown` with `resolveAssetUrl` already filled in; an option given here wins. */
   renderMarkdown(markdown: string, options?: MarkdownOptions): Promise<string>
@@ -152,6 +162,38 @@ export function createClient(config: QuilletConfig, deps: ClientDependencies = {
     return options.vars
       ? applyVars(converted, options.vars, { missing: options.missing })
       : converted
+  }
+
+  /**
+   * A published data lake — a named set of copies the CMS serves as one file —
+   * in one request.
+   *
+   * It takes **no `at`, no `preview` and no `refs`**: the API refuses the first
+   * two with a 422, as it does on `search`, and never follows a copy's own
+   * `{ $ref }`s. There is no `refs` because a field is what `refs=0` answers,
+   * which keeps the answer bounded by its field count. Offering an option whose
+   * only outcome is a 422 or nothing at all is offering a mistake.
+   *
+   * Cacheable like a document, under its URL. `{{ variables }}` are applied
+   * after the store, so a read with `vars` never writes its values into it, and
+   * a missing one is reported as `_lakes/<name>` at its path in `fields`
+   * (`done`, `banner.title`), the vocabulary `_meta.assets` uses. `_meta` is
+   * handed back as answered.
+   */
+  async function lake<T>(name: string, options: LakeOptions = {}): Promise<Lake<T>> {
+    assertLakeName(name)
+    const url = deliveryUrl(config, `/lake/${name}`, { locale: options.locale ?? config.locale })
+    const answer = await read<Lake<T>>(url, true)
+    const fields = convertAssets(answer.fields, config.assets)
+    return {
+      ...answer,
+      fields: options.vars
+        ? interpolateValue(fields, options.vars, {
+            missing: options.missing,
+            key: `_lakes/${name}`,
+          })
+        : fields,
+    }
   }
 
   /** One level below `prefix`, which is the API's own default, unless a `depth` says otherwise. */
@@ -338,6 +380,14 @@ export function createClient(config: QuilletConfig, deps: ClientDependencies = {
     return `${config.apiUrl.replace(/\/+$/, '')}${ref.path}`
   }
 
+  /**
+   * Drops what the store holds for `key`, or everything when no key is given.
+   *
+   * A key also drops every cached lake read: any copy may sit in any lake and
+   * the client cannot tell which — the reason the Next entry tags every lake
+   * `quillet:lakes:<project>/<env>`. `_lakes/<name>`, the key a webhook names a
+   * lake by, is covered by the same rule.
+   */
   function invalidate(key?: string): void {
     if (!cache) return
     if (key === undefined) {
@@ -345,7 +395,8 @@ export function createClient(config: QuilletConfig, deps: ClientDependencies = {
       return
     }
     const base = deliveryUrl(config, `/content/${key}`)
-    cache.deleteWhere((url) => url === base || url.startsWith(`${base}?`))
+    const lakes = deliveryUrl(config, '/lake/')
+    cache.deleteWhere((url) => url === base || url.startsWith(`${base}?`) || url.startsWith(lakes))
   }
 
   // `config.key` still reads, but it is not enumerable: a `console.log(q)` or a
@@ -361,6 +412,7 @@ export function createClient(config: QuilletConfig, deps: ClientDependencies = {
     search,
     walk,
     tree,
+    lake,
     invalidate,
     renderMarkdown: (markdown, options) =>
       renderMarkdown(markdown, { resolveAssetUrl: resolveMarkdownUrl, ...options }),

@@ -1,4 +1,4 @@
-import type { components } from '../api/schema.js'
+import type { components, paths } from '../api/schema.js'
 
 type Schemas = components['schemas']
 
@@ -25,6 +25,34 @@ export type Asset = InlinedAsset & { originUrl: string | null }
 export interface Document<T = unknown> extends Omit<ResolvedDocument, 'content' | '_meta'> {
   content: T
   _meta: ResolvedMeta
+}
+
+/**
+ * The lake route's answer, taken from the route rather than a component name so
+ * this alias does not depend on what the API calls its schema.
+ */
+type LakeAnswer =
+  paths['/d/v1/{project}/{env}/lake/{name}']['get']['responses'][200]['content']['application/json']
+export type LakeMeta = LakeAnswer['_meta']
+/**
+ * One object type, not a union: `key` is always there; `locale`, `version` and
+ * `fallbacks` are present when a copy answered the field; `missing: true` is set
+ * only for a `null` field. Narrowing on `missing` therefore does not make the
+ * other three required — check the one you read.
+ */
+export type LakeFieldMeta = LakeMeta['fields'][string]
+
+/**
+ * A published data lake; a field is `null` when its copy has nothing published
+ * in the locale or the default one, or does not exist.
+ *
+ * `_meta.fields` is keyed by the same names as `fields` — the API builds both
+ * from one list — so a misspelt name is a type error in either place rather
+ * than an `undefined` at run time in one of them.
+ */
+export interface Lake<T = Record<string, unknown>> extends Omit<LakeAnswer, 'fields' | '_meta'> {
+  fields: T
+  _meta: Omit<LakeMeta, 'fields'> & { fields: { [K in keyof T]: LakeFieldMeta } }
 }
 
 /** `tree()`'s answer: a listing nested by folder path. */

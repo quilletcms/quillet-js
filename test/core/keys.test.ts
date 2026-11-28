@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { assertKey, assertPrefix } from '../../src/core/keys.js'
+import { assertKey, assertLakeName, assertPrefix } from '../../src/core/keys.js'
 
 describe('assertKey', () => {
   it('accepts slash-separated lower-case segments', () => {
@@ -50,5 +50,26 @@ describe('assertPrefix', () => {
     ]) {
       expect(() => assertPrefix(p)).toThrow(expect.objectContaining({ code: 'invalid_prefix' }))
     }
+  })
+})
+
+describe('assertLakeName', () => {
+  it('accepts one key segment, dots and underscores inside it', () => {
+    for (const name of ['checkout-errors', 'checkout.v2', 'a_b', '0'])
+      expect(() => assertLakeName(name)).not.toThrow()
+  })
+  it('refuses anything else with code invalid_lake_name', () => {
+    for (const name of [
+      '',
+      'Checkout',
+      'checkout/errors',
+      '_lakes/checkout-errors',
+      '_x',
+      '.hidden',
+      'a b',
+    ])
+      expect(() => assertLakeName(name)).toThrow(
+        expect.objectContaining({ code: 'invalid_lake_name' }),
+      )
   })
 })
