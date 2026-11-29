@@ -1,6 +1,6 @@
 {
   "name": "@quilletcms/sdk",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Read client for the Quillet CMS delivery API",
   "license": "MIT",
   "type": "module",
