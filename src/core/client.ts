@@ -174,11 +174,14 @@ export function createClient(config: QuilletConfig, deps: ClientDependencies = {
    * which keeps the answer bounded by its field count. Offering an option whose
    * only outcome is a 422 or nothing at all is offering a mistake.
    *
+   * `fields` is nested by the lake's dotted paths, a group a plain object of its
+   * own paths; `_meta.fields` stays flat, keyed by the full path.
+   *
    * Cacheable like a document, under its URL. `{{ variables }}` are applied
    * after the store, so a read with `vars` never writes its values into it, and
-   * a missing one is reported as `_lakes/<name>` at its path in `fields`
-   * (`done`, `banner.title`), the vocabulary `_meta.assets` uses. `_meta` is
-   * handed back as answered.
+   * a missing one is reported as `_lakes/<name>` at its full path in `fields`
+   * (`errors.card-declined`, `page.home.hero.title`), the vocabulary
+   * `_meta.assets` uses. `_meta` is handed back as answered.
    */
   async function lake<T>(name: string, options: LakeOptions = {}): Promise<Lake<T>> {
     assertLakeName(name)

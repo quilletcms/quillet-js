@@ -43,16 +43,19 @@ export type LakeMeta = LakeAnswer['_meta']
 export type LakeFieldMeta = LakeMeta['fields'][string]
 
 /**
- * A published data lake; a field is `null` when its copy has nothing published
- * in the locale or the default one, or does not exist.
+ * A published data lake.
  *
- * `_meta.fields` is keyed by the same names as `fields` — the API builds both
- * from one list — so a misspelt name is a type error in either place rather
- * than an `undefined` at run time in one of them.
+ * `fields` is the lake's tree: each field's path split on `.`, a group a plain
+ * object of its own paths, a leaf what its copy answers, or `null` when the copy
+ * has nothing published in the locale or the default one, or does not exist.
+ *
+ * `_meta.fields` stays flat, keyed by the full dotted path (`errors.card-declined`),
+ * so `keyof T` cannot describe it. A path present there is a copy — the way to
+ * tell a `json` copy, whose leaf is an object, from a group.
  */
 export interface Lake<T = Record<string, unknown>> extends Omit<LakeAnswer, 'fields' | '_meta'> {
   fields: T
-  _meta: Omit<LakeMeta, 'fields'> & { fields: { [K in keyof T]: LakeFieldMeta } }
+  _meta: LakeMeta
 }
 
 /** `tree()`'s answer: a listing nested by folder path. */

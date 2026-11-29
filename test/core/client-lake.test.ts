@@ -7,6 +7,7 @@ import { fakeFetch, jsonResponse, sequence } from '../helpers/fake-fetch.js'
 import { testConfig } from '../helpers/config.js'
 import document from '../fixtures/document.json' with { type: 'json' }
 import lake from '../fixtures/lake.json' with { type: 'json' }
+import nested from '../fixtures/lake-nested.json' with { type: 'json' }
 
 interface CheckoutErrors {
   done: string
@@ -143,12 +144,90 @@ describe('lake', () => {
     const q = createClient(testConfig({ fetch, cache: { ttl: 600 } }))
     const first = await q.lake<CheckoutErrors>('checkout-errors')
     first.fields.done = 'mutated'
-    // Typed, the field's meta is always there; a caller who removes it anyway does it untyped.
-    delete (first._meta.fields as Record<string, unknown>).done
+    delete first._meta.fields.done
     const second = await q.lake<CheckoutErrors>('checkout-errors')
     expect(calls).toHaveLength(1)
     expect(second.fields.done).toBe(lake.fields.done)
     expect(second._meta.fields.done).toEqual(lake._meta.fields.done)
+  })
+})
+
+interface Site {
+  errors: { 'card-declined': string | null; expired: string | null }
+  page: { home: { hero: { title: string; image: Asset } } }
+  constructor: { toString: string }
+  done: string | null
+}
+
+/** The nested fixture, for every URL. */
+const nestedAnswer = () => jsonResponse(nested, { headers: { etag: 'W/"8"' } })
+
+describe('a nested lake', () => {
+  it('hands the tree back as sent, its order kept, and _meta.fields flat by full path', async () => {
+    const { fetch } = fakeFetch(nestedAnswer)
+    const q = createClient(testConfig({ fetch }))
+    const l = await q.lake<Site>('site')
+    expect(l.fields.errors['card-declined']).toBe(nested.fields.errors['card-declined'])
+    expect(Object.keys(l.fields)).toEqual(['errors', 'page', 'constructor', 'done'])
+    expect(Object.keys(l.fields.errors)).toEqual(['card-declined', 'expired'])
+    expect(l._meta).toEqual(nested._meta)
+    expect(l._meta.fields['errors.card-declined'].key).toBe('errors/card-declined')
+    expect(Object.hasOwn(l._meta.fields, 'page.home.hero')).toBe(true)
+    expect(Object.hasOwn(l._meta.fields, 'page.home')).toBe(false)
+    expect(Object.hasOwn(l._meta.fields, 'page')).toBe(false)
+  })
+
+  it('converts an asset that sits under groups, at the path _meta.assets names', async () => {
+    const { fetch } = fakeFetch(nestedAnswer)
+    const q = createClient(testConfig({ fetch, assets: proxyPublic }))
+    const l = await q.lake<Site>('site')
+    expect(l.fields.page.home.hero.image.url).toBe('/media/pub7aaaaaaaaaaaaaaaaaaaaaa')
+    expect(l.fields.page.home.hero.image.originUrl).toBe(nested.fields.page.home.hero.image.url)
+    expect(l._meta.assets).toEqual([
+      { path: 'page.home.hero.image', id: 'pub7aaaaaaaaaaaaaaaaaaaaaa' },
+    ])
+    expect(Object.hasOwn(l.fields, 'constructor')).toBe(true)
+    expect(l.fields.constructor.toString).toBe('Готово')
+  })
+
+  it('interpolates strings at every depth, leaves a null leaf null, and leaves the store untouched', async () => {
+    const { fetch, calls } = fakeFetch(nestedAnswer)
+    const q = createClient(testConfig({ fetch, cache: { ttl: 60 }, assets: proxyPublic }))
+    const a = await q.lake<Site>('site', { vars: { user: { name: 'Iegor' } } })
+    expect(a.fields.errors['card-declined']).toBe('Картку відхилено, Iegor')
+    expect(a.fields.page.home.hero.title).toBe('Hi Iegor')
+    expect(a.fields.errors.expired).toBeNull()
+    expect(a.fields.constructor.toString).toBe('Готово')
+    expect(a.fields.page.home.hero.image.url).toBe('/media/pub7aaaaaaaaaaaaaaaaaaaaaa')
+    const b = await q.lake<Site>('site')
+    expect(calls).toHaveLength(1)
+    expect(b.fields.errors['card-declined']).toBe('Картку відхилено, {{ user.name }}')
+  })
+
+  it('reports a missing variable against _lakes/<name> at its full path', async () => {
+    const { fetch } = fakeFetch(nestedAnswer)
+    const q = createClient(testConfig({ fetch }))
+    await expect(q.lake('site', { vars: {}, missing: 'throw' })).rejects.toMatchObject({
+      variable: 'user.name',
+      key: '_lakes/site',
+      path: 'errors.card-declined',
+    })
+    const emptied = await q.lake<Site>('site', { vars: {}, missing: 'empty' })
+    expect(emptied.fields.page.home.hero.title).toBe('Hi ')
+  })
+
+  it('survives a caller mutating a branch it handed on', async () => {
+    const { fetch, calls } = fakeFetch(nestedAnswer)
+    const q = createClient(testConfig({ fetch, cache: { ttl: 600 } }))
+    const first = await q.lake<Site>('site')
+    first.fields.errors['card-declined'] = 'mutated'
+    delete first._meta.fields['errors.card-declined']
+    const second = await q.lake<Site>('site')
+    expect(calls).toHaveLength(1)
+    expect(second.fields.errors['card-declined']).toBe(nested.fields.errors['card-declined'])
+    expect(second._meta.fields['errors.card-declined']).toEqual(
+      nested._meta.fields['errors.card-declined'],
+    )
   })
 })
 

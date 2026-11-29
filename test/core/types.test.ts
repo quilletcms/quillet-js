@@ -36,12 +36,21 @@ describe('wire types', () => {
     expectTypeOf<LakeFieldMeta['key']>().toEqualTypeOf<string>()
   })
 
-  it('keys a typed lake’s field meta by its field names, and an untyped one by any name', () => {
-    type Typed = Lake<{ done: string | null; cardDeclined: string | null }>
-    expectTypeOf<keyof Typed['_meta']['fields']>().toEqualTypeOf<'done' | 'cardDeclined'>()
-    expectTypeOf<Typed['_meta']['fields']['done']>().toEqualTypeOf<LakeFieldMeta>()
-    expectTypeOf<Typed['_meta']['version']>().toEqualTypeOf<number>()
+  it('types a nested lake’s fields as the caller does, and keys its field meta by full path', () => {
+    interface Site {
+      errors: { 'card-declined': string | null; expired: string | null }
+      done: string | null
+    }
+    expectTypeOf<Lake<Site>['fields']['errors']['card-declined']>().toEqualTypeOf<string | null>()
+    expectTypeOf<Lake<Site>['_meta']['fields']>().toEqualTypeOf<Record<string, LakeFieldMeta>>()
+    expectTypeOf<
+      Lake<Site>['_meta']['fields']['errors.card-declined']
+    >().toEqualTypeOf<LakeFieldMeta>()
+    expectTypeOf<Lake<{ done: string | null }>['_meta']['fields']>().toEqualTypeOf<
+      Record<string, LakeFieldMeta>
+    >()
     expectTypeOf<Lake['_meta']['fields']>().toEqualTypeOf<Record<string, LakeFieldMeta>>()
+    expectTypeOf<Lake<Site>['_meta']['version']>().toEqualTypeOf<number>()
   })
 
   it('a lake has always published, and a field meta is one object with optional parts', () => {
