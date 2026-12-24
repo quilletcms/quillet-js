@@ -11,6 +11,7 @@
     "type": "git",
     "url": "git+https://github.com/quilletcms/quillet-js.git"
   },
+  "homepage": "https://quillet.kozakov.dev/docs/sdk/",
   "exports": {
     ".": {
       "types": "./dist/core/index.d.ts",
