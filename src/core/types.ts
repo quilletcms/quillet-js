@@ -1,4 +1,5 @@
 import type { components, paths } from '../api/schema.js'
+import type { QuilletError } from './errors.js'
 
 type Schemas = components['schemas']
 
@@ -122,6 +123,51 @@ export interface AssetsConfig {
   maxAge: number
 }
 
+/**
+ * What a read is answered from while Quillet cannot be reached (`fallback.stale`
+ * or a snapshot); see `QuilletConfig.fallback`.
+ */
+export type FallbackSource = 'stale' | 'snapshot'
+
+/**
+ * Handed to `onFallback` each time a read is answered from a fallback instead
+ * of the network: where it came from, the request URL it stands in for (which
+ * carries no credential), and the error of the outage it covers — the error
+ * the read would otherwise have thrown.
+ */
+export interface FallbackEvent {
+  source: FallbackSource
+  url: string
+  error: QuilletError
+}
+
+/**
+ * Answers saved ahead of time, for a client that must serve something even when
+ * it has never reached Quillet. `entries` holds one delivery answer per request,
+ * keyed by `snapshotKey` of its URL, so a snapshot made against one origin
+ * serves a client configured with another. `format` is 1.
+ */
+export interface Snapshot {
+  format: 1
+  project: string
+  env: string
+  /** ISO 8601 instant the snapshot was made. */
+  createdAt: string
+  entries: Record<string, unknown>
+}
+
+/**
+ * `client.status()`. `degraded` is true from the first outage until the next
+ * good answer; `since` is when that outage began (milliseconds since the epoch)
+ * and `lastError` its most recent error. A good answer resets all three:
+ * `{ degraded: false, since: null, lastError: null }`.
+ */
+export interface ClientStatus {
+  degraded: boolean
+  since: number | null
+  lastError: QuilletError | null
+}
+
 /** A fully resolved configuration; `createClient` reads nothing else. */
 export interface QuilletConfig {
   apiUrl: string
@@ -133,6 +179,41 @@ export interface QuilletConfig {
   cache: { ttl: number }
   assets: AssetsConfig
   retry: { attempts: number }
+  /**
+   * Seconds one attempt may take, the answer's body included, before it fails
+   * with a `TimeoutError`; 0 means no limit. Default 10. A timeout is not
+   * retried, and counts as an outage.
+   */
+  timeout: number
+  /**
+   * What a read answers while Quillet is down. An outage is a `NetworkError`
+   * (a `TimeoutError` included) or an answer of 500 or above once the retries
+   * are spent; a 4xx is an answer, and is thrown as ever.
+   *
+   * - `stale`: keep the last good answer of each read, in memory, and answer it
+   *   during an outage. Default false, and then nothing is kept. At most 1000
+   *   answers are kept, the least recently used dropped first; `invalidate()`
+   *   leaves them alone, since a fallback that a webhook could empty would be
+   *   gone exactly when it is needed.
+   * - `backoff`: seconds after an outage during which a read that has a
+   *   fallback is answered from it without trying the network. A read with
+   *   none still tries. Default 30; 0 tries the network every time.
+   * - `snapshot`: the path of a snapshot file, answered from when there is no
+   *   last good answer. The client itself reads only the `Snapshot` it is
+   *   handed in `ClientDependencies.snapshot`.
+   *
+   * A read is answered, in order: from a fresh cache entry; inside the back-off
+   * window, from its fallback; from the network; on an outage, from the last
+   * good answer, then from the snapshot, else the outage's error is thrown. A
+   * read pinned with `at` or made with a `preview` token never falls back and is
+   * never kept.
+   */
+  fallback: { stale: boolean; backoff: number; snapshot?: string }
+  /**
+   * Called each time a read is answered from a fallback. Code only, like
+   * `fetch`. What it throws is ignored, so a broken listener cannot fail a page.
+   */
+  onFallback?: (event: FallbackEvent) => void
   fetch?: typeof fetch
 }
 
@@ -147,4 +228,9 @@ export const DEFAULTS = {
   cache: { ttl: 0 },
   assets: { mode: 'proxy', path: '/media', proxyPublic: false, maxAge: 300 },
   retry: { attempts: 2 },
-} as const satisfies Pick<QuilletConfig, 'refs' | 'cache' | 'assets' | 'retry'>
+  timeout: 10,
+  fallback: { stale: false, backoff: 30 },
+} as const satisfies Pick<
+  QuilletConfig,
+  'refs' | 'cache' | 'assets' | 'retry' | 'timeout' | 'fallback'
+>

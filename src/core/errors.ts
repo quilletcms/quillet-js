@@ -31,9 +31,20 @@ export class RateLimitedError extends QuilletError {
   }
 }
 
+/** Quillet could not be reached: the request failed before any answer came back. Code `network`. */
 export class NetworkError extends QuilletError {
+  constructor(message: string, init: { cause?: unknown; code?: string } = {}) {
+    super(message, { status: 0, code: init.code ?? 'network', cause: init.cause })
+  }
+}
+
+/**
+ * An attempt took longer than `timeout` seconds, the answer's body included. Code
+ * `timeout`. A NetworkError, so it counts as an outage, and it is not retried.
+ */
+export class TimeoutError extends NetworkError {
   constructor(message: string, init: { cause?: unknown } = {}) {
-    super(message, { status: 0, code: 'network', cause: init.cause })
+    super(message, { cause: init.cause, code: 'timeout' })
   }
 }
 

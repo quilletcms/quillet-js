@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { NetworkError } from '../../src/core/errors.js'
+import { NetworkError, TimeoutError } from '../../src/core/errors.js'
 import { basicAuth, deliveryUrl, requestWithRetry, retryDelay } from '../../src/core/transport.js'
 import { fakeFetch, jsonResponse, sequence } from '../helpers/fake-fetch.js'
 import { testConfig } from '../helpers/config.js'
@@ -98,5 +98,24 @@ describe('requestWithRetry', () => {
     ).catch((e: unknown) => e)
     expect(err).toBeInstanceOf(NetworkError)
     expect((err as Error).message).toBe('Could not reach https://cms.test')
+  })
+
+  it('gives up on an attempt after the timeout with a TimeoutError', async () => {
+    const { fetch } = fakeFetch(
+      (_url, init) =>
+        new Promise<Response>((_resolve, reject) => {
+          init.signal?.addEventListener('abort', () => reject(init.signal!.reason))
+        }),
+    )
+    const err: unknown = await requestWithRetry(
+      fetch,
+      'https://cms.test/x?secret=1',
+      {},
+      { attempts: 2, sleep: noSleep, timeout: 0.05 },
+    ).catch((e: unknown) => e)
+    expect(err).toBeInstanceOf(TimeoutError)
+    expect(err).toBeInstanceOf(NetworkError)
+    expect((err as TimeoutError).code).toBe('timeout')
+    expect((err as Error).message).toBe('https://cms.test did not answer within 0.05 s')
   })
 })

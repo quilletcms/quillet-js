@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { assetRoute, quilletNext, tagsFor, withNextCache } from '../../src/next/index.js'
-import { fakeFetch, jsonResponse } from '../helpers/fake-fetch.js'
+import { down, fakeFetch, jsonResponse, sequence } from '../helpers/fake-fetch.js'
 import { testConfig } from '../helpers/config.js'
+import type { FallbackEvent } from '../../src/core/types.js'
 import document from '../fixtures/document.json' with { type: 'json' }
 import lake from '../fixtures/lake.json' with { type: 'json' }
 
@@ -144,6 +145,21 @@ describe('quilletNext', () => {
     const init = calls[1].init as { next?: { tags: string[]; revalidate: number | false } }
     expect(init.next?.tags).toContain('quillet:landing/hero')
     expect(init.next?.revalidate).toBe(300)
+  })
+
+  it('answers the last good copy when Quillet is down', async () => {
+    const { fetch } = fakeFetch(
+      sequence(() => jsonResponse(document, { headers: { etag: 'W/"1"' } }), down),
+    )
+    const events: FallbackEvent[] = []
+    const q = quilletNext(
+      { fetch, fallback: { stale: true, backoff: 30 }, onFallback: (e) => events.push(e) },
+      { cwd: '/', env },
+    )
+    const first = await q.get('guides/intro')
+    expect((await q.get('guides/intro')).content).toEqual(first.content)
+    expect(events.map((e) => e.source)).toEqual(['stale'])
+    expect(q.status().degraded).toBe(true)
   })
 
   it('tags a lake read made through the client', async () => {
