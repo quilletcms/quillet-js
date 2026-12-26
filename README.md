@@ -354,6 +354,8 @@ already, such as one whose publish failed, run `gh workflow run publish.yml -f t
   (`stale`, `backoff`, `snapshot`). With none of these set, a client keeps nothing extra and
   throws as before. New exports: `TimeoutError`, `snapshotKey`, `FallbackEvent`,
   `FallbackSource`, `Snapshot` and `ClientStatus`.
+- A read answered 401, 403, 404 or 410 drops its last good answer and its snapshot entry until it
+  answers again, and any answer below 500 ends an outage.
 
 ### 1.2.0
 

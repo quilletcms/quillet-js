@@ -170,6 +170,16 @@ describe('loadConfig', () => {
     )
   })
 
+  it('refuses a fallback that is not an object', () => {
+    for (const value of ['true', '"stale"', '[]', '[true]', 'null', '5']) {
+      const root = dir({ '.quilletrc': `{ "fallback": ${value} }` })
+      expect(() => loadConfig({}, { cwd: root, env: FULL }), value).toThrow(ConfigError)
+      expect(() => loadConfig({}, { cwd: root, env: FULL }), value).toThrow(
+        /fallback must be an object/,
+      )
+    }
+  })
+
   it('takes onFallback from code only', () => {
     const onFallback = () => {}
     expect(loadConfig({ onFallback }, { cwd: dir(), env: FULL }).onFallback).toBe(onFallback)

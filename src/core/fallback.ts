@@ -1,4 +1,6 @@
+import { ResponseCache } from './cache.js'
 import { NetworkError, QuilletError } from './errors.js'
+import type { ClientStatus, FallbackEvent, FallbackSource, Snapshot } from './types.js'
 
 /** `/d/v1/<project>/<env>`, the first one in a path, and what follows it. */
 const DELIVERY_ROOT = /\/d\/v1\/[^/]+\/[^/]+(.*)$/
@@ -62,4 +64,123 @@ export function snapshotKey(url: URL): string {
  */
 export function isOutage(error: unknown): error is QuilletError {
   return error instanceof NetworkError || (error instanceof QuilletError && error.status >= 500)
+}
+
+/** Answers that say a read is gone for this key: its fallbacks must not bring it back. */
+const WITHDRAWN = new Set([401, 403, 404, 410])
+
+/** How many last good answers `fallback.stale` keeps; a constant, like the response cache's bound. */
+const LAST_GOOD_MAX = 1000
+
+export interface FallbackOptions {
+  stale: boolean
+  /** Seconds; see `QuilletConfig.fallback`. */
+  backoff: number
+  snapshot: Snapshot | null
+  /** Milliseconds since the epoch. */
+  now: () => number
+  onFallback?: (event: FallbackEvent) => void
+}
+
+/** An answer served from a fallback, wrapped so that a `null` body is still an answer. */
+export interface Served<T> {
+  body: T
+}
+
+/**
+ * The outage ladder of one client: its last good answers, its withdrawn reads,
+ * its back-off window and its status. The client tells it what each read did
+ * and asks it what to answer; it never touches the network.
+ */
+export interface Fallback {
+  /** A fresh response-cache hit: the read's last good copy becomes the most recently used. */
+  touch(url: string): void
+  /** Inside the back-off window, the read's fallback (`onFallback` is told); else undefined. */
+  duringBackoff<T>(url: string): Served<T> | undefined
+  /** A good answer: kept as the last good copy when `cacheable`, and the outage is over. */
+  succeeded(url: string, body: unknown, cacheable: boolean): void
+  /**
+   * A failed read. On an outage, the fallback to answer with (for a cacheable
+   * read), or undefined to throw. An answer below 500 ends the outage, and a
+   * 401, 403, 404 or 410 withdraws the read. Anything else changes nothing.
+   */
+  failed<T>(url: string, error: unknown, cacheable: boolean): Served<T> | undefined
+  status(): ClientStatus
+}
+
+export function createFallback(options: FallbackOptions): Fallback {
+  const { now, snapshot } = options
+  // Kept only when it can be used: a client without `fallback.stale` holds nothing extra.
+  const lastGood = options.stale ? new ResponseCache(LAST_GOOD_MAX, now) : null
+  /**
+   * Snapshot keys of reads that were withdrawn, until they answer again. Only a
+   * key the snapshot holds is marked, so the set is never larger than the
+   * snapshot; a last good copy is dropped outright instead.
+   */
+  const withdrawn = new Set<string>()
+  let since: number | null = null
+  let lastError: QuilletError | null = null
+  let windowEnds = 0
+
+  const inSnapshot = (key: string): boolean =>
+    snapshot !== null && Object.hasOwn(snapshot.entries, key)
+
+  function find(url: string): { source: FallbackSource; body: unknown } | undefined {
+    const kept = lastGood?.get(url)
+    if (kept) return { source: 'stale', body: kept.body }
+    const key = snapshotKey(new URL(url))
+    if (inSnapshot(key) && !withdrawn.has(key))
+      return { source: 'snapshot', body: snapshot!.entries[key] }
+    return undefined
+  }
+
+  function serve<T>(url: string): Served<T> | undefined {
+    const found = find(url)
+    if (!found) return undefined
+    try {
+      options.onFallback?.({ source: found.source, url, error: lastError! })
+    } catch {
+      // A listener's own failure must not turn a served page into a failed one.
+    }
+    return { body: structuredClone(found.body) as T }
+  }
+
+  function recover(): void {
+    since = null
+    lastError = null
+    windowEnds = 0
+  }
+
+  return {
+    touch(url) {
+      lastGood?.get(url)
+    },
+    duringBackoff(url) {
+      return now() < windowEnds ? serve(url) : undefined
+    },
+    succeeded(url, body, cacheable) {
+      if (cacheable) lastGood?.set(url, structuredClone(body), null)
+      if (withdrawn.size) withdrawn.delete(snapshotKey(new URL(url)))
+      recover()
+    },
+    failed(url, error, cacheable) {
+      if (isOutage(error)) {
+        const at = now()
+        since ??= at
+        lastError = error
+        windowEnds = at + options.backoff * 1000
+        return cacheable ? serve(url) : undefined
+      }
+      if (error instanceof QuilletError && error.status > 0 && error.status < 500) {
+        recover()
+        if (WITHDRAWN.has(error.status)) {
+          lastGood?.delete(url)
+          const key = snapshotKey(new URL(url))
+          if (inSnapshot(key)) withdrawn.add(key)
+        }
+      }
+      return undefined
+    },
+    status: () => ({ degraded: since !== null, since, lastError }),
+  }
 }

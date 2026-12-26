@@ -3,7 +3,7 @@ import { convertAssets } from '../../src/core/assets.js'
 import { createClient } from '../../src/core/client.js'
 import { NetworkError, NotFoundError, TimeoutError } from '../../src/core/errors.js'
 import { snapshotKey } from '../../src/core/fallback.js'
-import type { FallbackEvent, Snapshot } from '../../src/core/types.js'
+import type { FallbackEvent, QuilletConfig, Snapshot } from '../../src/core/types.js'
 import { down, fakeFetch, jsonResponse, sequence } from '../helpers/fake-fetch.js'
 import { testConfig } from '../helpers/config.js'
 import DOC from '../fixtures/document.json' with { type: 'json' }
@@ -177,13 +177,46 @@ describe('outage fallback', () => {
     await expect(q.get('guides/intro')).resolves.toMatchObject({ key: DOC.key })
   })
 
-  it('never falls back on a preview or an at= read', async () => {
+  it('never falls back on a preview read', async () => {
     const { fetch } = fakeFetch(sequence(() => jsonResponse(DOC), down))
     const q = createClient(testConfig({ fetch, fallback: stale }))
     await q.get('guides/intro', { preview: 'qp_abc.def' })
     await expect(q.get('guides/intro', { preview: 'qp_abc.def' })).rejects.toBeInstanceOf(
       NetworkError,
     )
+  })
+
+  it('never falls back on an at= read', async () => {
+    const at = '2026-01-01T00:00:00.000Z'
+    const { fetch } = fakeFetch(sequence(() => jsonResponse(DOC), down))
+    const q = createClient(testConfig({ fetch, fallback: stale }), {
+      snapshot: {
+        format: 1,
+        project: 'acme',
+        env: 'main',
+        createdAt: '2026-12-26T00:00:00.000Z',
+        entries: { [`/content/guides/intro?at=${encodeURIComponent(at)}&refs=3`]: DOC },
+      },
+    })
+    await q.get('guides/intro', { at })
+    await expect(q.get('guides/intro', { at })).rejects.toBeInstanceOf(NetworkError)
+  })
+
+  it('keeps the most read copies: a fresh cache hit counts as a use', async () => {
+    let now = 0
+    let isDown = false
+    const { fetch } = fakeFetch(() => (isDown ? down() : jsonResponse(DOC)))
+    const q = createClient(
+      testConfig({ fetch, cache: { ttl: 60 }, fallback: { stale: true, backoff: 0 } }),
+      { now: () => now },
+    )
+    for (let i = 0; i < 1000; i++) await q.get(`k${i}`)
+    await q.get('k0')
+    await q.get('k1000')
+    now = 61_000
+    isDown = true
+    await expect(q.get('k0')).resolves.toMatchObject({ key: DOC.key })
+    await expect(q.get('k1')).rejects.toBeInstanceOf(NetworkError)
   })
 
   it('tries the network inside the window for a URL it has no fallback for', async () => {
@@ -213,6 +246,184 @@ describe('outage fallback', () => {
     await expect(q.get('k0')).rejects.toBeInstanceOf(NetworkError)
     await expect(q.get('k1')).resolves.toMatchObject({ key: DOC.key })
     await expect(q.get('k1000')).resolves.toMatchObject({ key: DOC.key })
+  })
+})
+
+describe('a withdrawn read', () => {
+  const notFound = () => jsonResponse({ error: 'not_found' }, { status: 404 })
+  const snapshot: Snapshot = {
+    format: 1,
+    project: 'acme',
+    env: 'main',
+    createdAt: '2026-12-26T00:00:00.000Z',
+    entries: { '/content/guides/intro?refs=3': DOC },
+  }
+
+  it('is not answered from its last good copy once it has answered 404', async () => {
+    const events: FallbackEvent[] = []
+    const { fetch } = fakeFetch(sequence(() => jsonResponse(DOC), notFound, down))
+    const q = createClient(
+      testConfig({
+        fetch,
+        retry: { attempts: 0 },
+        fallback: { stale: true, backoff: 0 },
+        onFallback: (e) => events.push(e),
+      }),
+    )
+    await q.get('guides/intro')
+    await expect(q.get('guides/intro')).rejects.toBeInstanceOf(NotFoundError)
+    await expect(q.get('guides/intro')).rejects.toBeInstanceOf(NetworkError)
+    expect(events).toEqual([])
+  })
+
+  it('is not answered from the snapshot once it has answered 404', async () => {
+    const events: FallbackEvent[] = []
+    const { fetch } = fakeFetch(sequence(notFound, down))
+    const q = createClient(
+      testConfig({
+        fetch,
+        fallback: { stale: false, backoff: 0 },
+        onFallback: (e) => events.push(e),
+      }),
+      { snapshot },
+    )
+    await expect(q.get('guides/intro')).rejects.toBeInstanceOf(NotFoundError)
+    await expect(q.get('guides/intro')).rejects.toBeInstanceOf(NetworkError)
+    expect(events).toEqual([])
+  })
+
+  it('is withdrawn by 401, 403 and 410 too, and not by 400, 422 or 429', async () => {
+    for (const status of [401, 403, 410]) {
+      const { fetch } = fakeFetch(
+        sequence(
+          () => jsonResponse(DOC),
+          () => jsonResponse({ error: 'no' }, { status }),
+          down,
+        ),
+      )
+      const q = createClient(
+        testConfig({ fetch, retry: { attempts: 0 }, fallback: { stale: true, backoff: 0 } }),
+        { snapshot },
+      )
+      await q.get('guides/intro')
+      await expect(q.get('guides/intro')).rejects.toMatchObject({ status })
+      await expect(q.get('guides/intro')).rejects.toBeInstanceOf(NetworkError)
+    }
+    for (const status of [400, 422, 429]) {
+      const { fetch } = fakeFetch(
+        sequence(
+          () => jsonResponse(DOC),
+          () => jsonResponse({ error: 'no' }, { status }),
+          down,
+        ),
+      )
+      const q = createClient(
+        testConfig({ fetch, retry: { attempts: 0 }, fallback: { stale: true, backoff: 0 } }),
+      )
+      await q.get('guides/intro')
+      await expect(q.get('guides/intro')).rejects.toMatchObject({ status })
+      await expect(q.get('guides/intro')).resolves.toMatchObject({ key: DOC.key })
+    }
+  })
+
+  it('falls back again after a later good answer', async () => {
+    const events: FallbackEvent[] = []
+    const { fetch } = fakeFetch(
+      sequence(
+        () => jsonResponse(DOC),
+        notFound,
+        () => jsonResponse(DOC2),
+        down,
+      ),
+    )
+    const q = createClient(
+      testConfig({
+        fetch,
+        retry: { attempts: 0 },
+        fallback: { stale: true, backoff: 0 },
+        onFallback: (e) => events.push(e),
+      }),
+    )
+    await q.get('guides/intro')
+    await expect(q.get('guides/intro')).rejects.toBeInstanceOf(NotFoundError)
+    await q.get('guides/intro')
+    expect((await q.get('guides/intro')).content).toEqual(delivered(DOC2.content))
+    expect(events.map((e) => e.source)).toEqual(['stale'])
+  })
+
+  it('answers from the snapshot again after a later good answer', async () => {
+    const events: FallbackEvent[] = []
+    const { fetch } = fakeFetch(sequence(notFound, () => jsonResponse(DOC2), down))
+    const q = createClient(
+      testConfig({
+        fetch,
+        fallback: { stale: false, backoff: 0 },
+        onFallback: (e) => events.push(e),
+      }),
+      { snapshot },
+    )
+    await expect(q.get('guides/intro')).rejects.toBeInstanceOf(NotFoundError)
+    await q.get('guides/intro')
+    expect((await q.get('guides/intro')).content).toEqual(delivered(DOC.content))
+    expect(events.map((e) => e.source)).toEqual(['snapshot'])
+  })
+
+  it('ends an outage: any answer below 500 resets status() and closes the window', async () => {
+    let now = 0
+    const { fetch, calls } = fakeFetch(
+      sequence(
+        () => jsonResponse(DOC),
+        down,
+        () => jsonResponse({ error: 'bad' }, { status: 400 }),
+        () => jsonResponse(DOC2),
+      ),
+    )
+    const q = createClient(testConfig({ fetch, fallback: stale }), { now: () => now })
+    await q.get('guides/intro')
+    await q.get('guides/intro')
+    expect(q.status().degraded).toBe(true)
+    now = 1_000
+    await expect(q.get('guides/other')).rejects.toMatchObject({ status: 400 })
+    expect(q.status()).toEqual({ degraded: false, since: null, lastError: null })
+    // The window is shut: the read that has a fallback goes to the network again.
+    expect((await q.get('guides/intro')).content).toEqual(delivered(DOC2.content))
+    expect(calls).toHaveLength(4)
+  })
+
+  it('resets status() when a 404 comes during an outage', async () => {
+    const { fetch } = fakeFetch(sequence(down, notFound))
+    const q = createClient(testConfig({ fetch, fallback: stale }))
+    await expect(q.get('guides/intro')).rejects.toBeInstanceOf(NetworkError)
+    expect(q.status().degraded).toBe(true)
+    await expect(q.get('guides/intro')).rejects.toBeInstanceOf(NotFoundError)
+    expect(q.status()).toEqual({ degraded: false, since: null, lastError: null })
+  })
+})
+
+describe('a configuration written before 1.3.0', () => {
+  const base: QuilletConfig = {
+    apiUrl: 'https://cms.test',
+    project: 'acme',
+    env: 'main',
+    key: { id: 'app_test', secret: 's3cret' },
+    refs: 3,
+    cache: { ttl: 0 },
+    assets: { mode: 'proxy', path: '/media', proxyPublic: false, maxAge: 300 },
+    retry: { attempts: 2 },
+  }
+
+  it('reads without timeout or fallback', async () => {
+    const { fetch } = fakeFetch(sequence(() => jsonResponse(DOC), down))
+    const q = createClient({ ...base, fetch })
+    await q.get('guides/intro')
+    await expect(q.get('guides/intro')).rejects.toBeInstanceOf(NetworkError)
+  })
+
+  it('turns the stale fallback on with fallback: { stale: true } alone', async () => {
+    const { fetch } = fakeFetch(sequence(() => jsonResponse(DOC), down))
+    const q = createClient({ ...base, fetch, fallback: { stale: true } })
+    await q.get('guides/intro')
+    await expect(q.get('guides/intro')).resolves.toMatchObject({ key: DOC.key })
   })
 })
 
@@ -284,6 +495,36 @@ describe('timeout', () => {
     })
     const q = createClient(testConfig({ fetch, timeout: 0.05 }))
     await expect(q.get('guides/intro')).rejects.toBeInstanceOf(TimeoutError)
+  })
+
+  it('times out a fetch that ignores its signal and never settles', async () => {
+    const { fetch } = fakeFetch(() => new Promise<Response>(() => {}))
+    const q = createClient(testConfig({ fetch, timeout: 0.05 }))
+    await expect(q.get('guides/intro')).rejects.toBeInstanceOf(TimeoutError)
+  })
+
+  it('times out a body that never ends, whatever the fetch does with the signal', async () => {
+    const { fetch } = fakeFetch(
+      () =>
+        new Response(
+          new ReadableStream<Uint8Array>({
+            start(controller) {
+              controller.enqueue(new TextEncoder().encode('{"key":'))
+            },
+          }),
+          { headers: { 'content-type': 'application/json' } },
+        ),
+    )
+    const q = createClient(testConfig({ fetch, timeout: 0.05 }))
+    await expect(q.get('guides/intro')).rejects.toBeInstanceOf(TimeoutError)
+  })
+
+  it('reads with a timeout that is not a whole number of milliseconds', async () => {
+    const { fetch } = fakeFetch(() => jsonResponse(DOC))
+    for (const timeout of [2.01, 1.005]) {
+      const q = createClient(testConfig({ fetch, timeout }))
+      await expect(q.get('guides/intro')).resolves.toMatchObject({ key: DOC.key })
+    }
   })
 
   it('sends no signal when the timeout is 0', async () => {

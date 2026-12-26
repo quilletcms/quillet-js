@@ -181,14 +181,17 @@ export interface QuilletConfig {
   retry: { attempts: number }
   /**
    * Seconds one attempt may take, the answer's body included, before it fails
-   * with a `TimeoutError`; 0 means no limit. Default 10. A timeout is not
+   * with a `TimeoutError`; 0 means no limit. Default 10. Any finite value of
+   * zero or more is taken: the delay is rounded up to a whole millisecond and
+   * capped at the longest a timer allows (about 24.8 days). A timeout is not
    * retried, and counts as an outage.
    */
-  timeout: number
+  timeout?: number
   /**
    * What a read answers while Quillet is down. An outage is a `NetworkError`
    * (a `TimeoutError` included) or an answer of 500 or above once the retries
-   * are spent; a 4xx is an answer, and is thrown as ever.
+   * are spent; a 4xx is an answer, and is thrown as ever. Any answer below 500
+   * ends an outage. Each part is optional and takes its default when absent.
    *
    * - `stale`: keep the last good answer of each read, in memory, and answer it
    *   during an outage. Default false, and then nothing is kept. At most 1000
@@ -207,8 +210,13 @@ export interface QuilletConfig {
    * good answer, then from the snapshot, else the outage's error is thrown. A
    * read pinned with `at` or made with a `preview` token never falls back and is
    * never kept.
+   *
+   * A read answered 401, 403, 404 or 410 is withdrawn: its last good answer is
+   * dropped and its snapshot entry is not used until it next answers well, so
+   * an outage never brings back a page that was unpublished or a key that lost
+   * access. A fresh response-cache hit counts as a use of the last good answer.
    */
-  fallback: { stale: boolean; backoff: number; snapshot?: string }
+  fallback?: { stale?: boolean; backoff?: number; snapshot?: string }
   /**
    * Called each time a read is answered from a fallback. Code only, like
    * `fetch`. What it throws is ignored, so a broken listener cannot fail a page.

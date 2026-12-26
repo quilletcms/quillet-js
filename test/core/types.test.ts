@@ -4,6 +4,7 @@ import type {
   Lake,
   LakeFieldMeta,
   ListingItem,
+  QuilletConfig,
   SearchHit,
   SearchResult,
 } from '../../src/core/index.js'
@@ -51,6 +52,22 @@ describe('wire types', () => {
     >()
     expectTypeOf<Lake['_meta']['fields']>().toEqualTypeOf<Record<string, LakeFieldMeta>>()
     expectTypeOf<Lake<Site>['_meta']['version']>().toEqualTypeOf<number>()
+  })
+
+  it('a configuration that compiled against 1.2.0 still compiles, and fallback takes stale alone', () => {
+    const before = {
+      apiUrl: 'https://cms.test',
+      project: 'acme',
+      env: 'main',
+      key: { id: 'app_test', secret: 's3cret' },
+      refs: 3,
+      cache: { ttl: 0 },
+      assets: { mode: 'proxy', path: '/media', proxyPublic: false, maxAge: 300 },
+      retry: { attempts: 2 },
+    } as const
+    expectTypeOf(before).toExtend<QuilletConfig>()
+    expectTypeOf({ ...before, fallback: { stale: true } }).toExtend<QuilletConfig>()
+    expectTypeOf({ ...before, fallback: { backoff: 5 } }).toExtend<QuilletConfig>()
   })
 
   it('a lake has always published, and a field meta is one object with optional parts', () => {

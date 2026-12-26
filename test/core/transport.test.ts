@@ -118,4 +118,60 @@ describe('requestWithRetry', () => {
     expect((err as TimeoutError).code).toBe('timeout')
     expect((err as Error).message).toBe('https://cms.test did not answer within 0.05 s')
   })
+
+  it('enforces the deadline itself, against a fetch that ignores its signal', async () => {
+    const { fetch } = fakeFetch(() => new Promise<Response>(() => {}))
+    const err: unknown = await requestWithRetry(
+      fetch,
+      'https://cms.test/x',
+      {},
+      { attempts: 0, sleep: noSleep, timeout: 0.05 },
+    ).catch((e: unknown) => e)
+    expect(err).toBeInstanceOf(TimeoutError)
+  })
+
+  it('takes any finite timeout, rounding the delay up to a whole millisecond', async () => {
+    const answers = fakeFetch(() => jsonResponse({ ok: true }))
+    for (const timeout of [2.01, 1.005, 16.1, 4294968, 1e12]) {
+      const res = await requestWithRetry(
+        answers.fetch,
+        'https://cms.test/x',
+        {},
+        { attempts: 0, sleep: noSleep, timeout },
+      )
+      expect(res.status).toBe(200)
+    }
+    const hangs = fakeFetch(() => new Promise<Response>(() => {}))
+    const err: unknown = await requestWithRetry(
+      hangs.fetch,
+      'https://cms.test/x',
+      {},
+      { attempts: 0, sleep: noSleep, timeout: 0.0001 },
+    ).catch((e: unknown) => e)
+    expect(err).toBeInstanceOf(TimeoutError)
+  })
+
+  it('bounds the reading of the body with the same deadline', async () => {
+    const { fetch } = fakeFetch(() => jsonResponse({ ok: true }))
+    const err: unknown = await requestWithRetry(
+      fetch,
+      'https://cms.test/x',
+      {},
+      { attempts: 0, sleep: noSleep, timeout: 0.05 },
+      () => new Promise<never>(() => {}),
+    ).catch((e: unknown) => e)
+    expect(err).toBeInstanceOf(TimeoutError)
+  })
+
+  it('can keep the signal away from fetch and still time out', async () => {
+    const { fetch, calls } = fakeFetch(() => new Promise<Response>(() => {}))
+    const err: unknown = await requestWithRetry(
+      fetch,
+      'https://cms.test/x',
+      {},
+      { attempts: 0, sleep: noSleep, timeout: 0.05, signal: false },
+    ).catch((e: unknown) => e)
+    expect(err).toBeInstanceOf(TimeoutError)
+    expect(calls[0].init.signal).toBeUndefined()
+  })
 })

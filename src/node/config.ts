@@ -25,7 +25,7 @@ export interface ConfigOverrides {
   /** Seconds per attempt; see `QuilletConfig.timeout`. */
   timeout?: number
   /** See `QuilletConfig.fallback`. */
-  fallback?: Partial<QuilletConfig['fallback']>
+  fallback?: NonNullable<QuilletConfig['fallback']>
   /** Code only, like `fetch`: a config file cannot hold a function. */
   onFallback?: QuilletConfig['onFallback']
   fetch?: typeof fetch
@@ -66,6 +66,9 @@ const SLUG = /^[a-z0-9][a-z0-9-]*$/
  * logged, or sent as `apiUrl`; the SDK reads these from the environment itself.
  */
 const CREDENTIAL_VARS = new Set(['QUILLET_KEY_SECRET', 'QUILLET_KEY_ID', 'QUILLET_MANAGEMENT_KEY'])
+
+const isObject = (value: unknown): value is Record<string, unknown> =>
+  value !== null && typeof value === 'object' && !Array.isArray(value)
 
 /** `QUILLET_CONFIG`, else the first of `CONFIG_FILES` found walking up from `cwd`. */
 export function findConfigFile(cwd: string, env: NodeJS.ProcessEnv): string | null {
@@ -194,6 +197,12 @@ export function loadConfig(
   const cwd = options.cwd ?? process.cwd()
   const file = findConfigFile(cwd, env)
   const fromFile = file ? readConfigFile(file, env) : {}
+  const problems: string[] = []
+  // A `true`, a string or a list would otherwise read as no setting at all, silently.
+  if ('fallback' in fromFile && !isObject(fromFile.fallback)) {
+    problems.push('fallback must be an object of stale, backoff and snapshot')
+    delete fromFile.fallback
+  }
   const merged = merge(
     {
       refs: DEFAULTS.refs,
@@ -208,7 +217,6 @@ export function loadConfig(
     overrides,
   )
 
-  const problems: string[] = []
   const missing: string[] = []
   if (!merged.apiUrl) missing.push('apiUrl (QUILLET_API_URL)')
   if (!merged.project) missing.push('project (QUILLET_PROJECT)')
@@ -254,7 +262,7 @@ export function loadConfig(
   const timeout = merged.timeout ?? DEFAULTS.timeout
   if (typeof timeout !== 'number' || !Number.isFinite(timeout) || timeout < 0)
     problems.push(`timeout must be zero or more seconds, got ${timeout}`)
-  const fallback: QuilletConfig['fallback'] = { ...DEFAULTS.fallback, ...merged.fallback }
+  const fallback = { ...DEFAULTS.fallback, ...merged.fallback }
   if (typeof fallback.stale !== 'boolean')
     problems.push(`fallback.stale must be true or false, got ${fallback.stale}`)
   if (

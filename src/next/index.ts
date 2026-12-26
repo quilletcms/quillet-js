@@ -132,7 +132,10 @@ export function quilletNext(
       cache: { ttl: 0 },
       fetch: withNextCache(base, config.project, config.env, revalidate),
     },
-    { cache: null },
+    // No signal reaches Next's fetch: Next reads one as an opt-out of its request
+    // memoization. The timeout still holds; a request that runs out finishes in
+    // the background.
+    { cache: null, signal: false },
   )
 }
 
