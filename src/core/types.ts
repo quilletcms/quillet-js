@@ -158,8 +158,9 @@ export interface Snapshot {
 
 /**
  * `client.status()`. `degraded` is true from the first outage until the next
- * good answer; `since` is when that outage began (milliseconds since the epoch)
- * and `lastError` its most recent error. A good answer resets all three:
+ * answer below 500 — a good one, or a 4xx such as a 404; `since` is when that
+ * outage began (milliseconds since the epoch) and `lastError` its most recent
+ * error. Such an answer resets all three:
  * `{ degraded: false, since: null, lastError: null }`.
  */
 export interface ClientStatus {

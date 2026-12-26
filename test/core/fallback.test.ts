@@ -177,4 +177,14 @@ describe('createFallback', () => {
     fallback.succeeded(URL_A, { n: 1 }, true)
     expect(fallback.failed(URL_A, down(), true)).toEqual({ body: { n: 1 } })
   })
+
+  it('reads a snapshot without entries, or with entries that are not an object, as empty', () => {
+    const bare: Partial<Snapshot> = { ...snapshot }
+    delete bare.entries
+    for (const broken of [bare, { ...snapshot, entries: null }, { ...snapshot, entries: 'x' }]) {
+      const { fallback } = ladder({ stale: false, snapshot: broken as unknown as Snapshot })
+      expect(fallback.failed(URL_A, down(), true)).toBeUndefined()
+      expect(fallback.failed(URL_A, answered(404), true)).toBeUndefined()
+    }
+  })
 })

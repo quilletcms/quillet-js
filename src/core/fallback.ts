@@ -109,7 +109,13 @@ export interface Fallback {
 }
 
 export function createFallback(options: FallbackOptions): Fallback {
-  const { now, snapshot } = options
+  const { now } = options
+  // A snapshot whose `entries` is missing or not a plain object holds nothing.
+  const given: unknown = options.snapshot?.entries
+  const entries =
+    given !== null && typeof given === 'object' && !Array.isArray(given)
+      ? (given as Record<string, unknown>)
+      : null
   // Kept only when it can be used: a client without `fallback.stale` holds nothing extra.
   const lastGood = options.stale ? new ResponseCache(LAST_GOOD_MAX, now) : null
   /**
@@ -122,15 +128,13 @@ export function createFallback(options: FallbackOptions): Fallback {
   let lastError: QuilletError | null = null
   let windowEnds = 0
 
-  const inSnapshot = (key: string): boolean =>
-    snapshot !== null && Object.hasOwn(snapshot.entries, key)
+  const inSnapshot = (key: string): boolean => entries !== null && Object.hasOwn(entries, key)
 
   function find(url: string): { source: FallbackSource; body: unknown } | undefined {
     const kept = lastGood?.get(url)
     if (kept) return { source: 'stale', body: kept.body }
     const key = snapshotKey(new URL(url))
-    if (inSnapshot(key) && !withdrawn.has(key))
-      return { source: 'snapshot', body: snapshot!.entries[key] }
+    if (inSnapshot(key) && !withdrawn.has(key)) return { source: 'snapshot', body: entries![key] }
     return undefined
   }
 

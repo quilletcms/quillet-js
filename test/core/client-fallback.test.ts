@@ -419,6 +419,26 @@ describe('a configuration written before 1.3.0', () => {
     await expect(q.get('guides/intro')).rejects.toBeInstanceOf(NetworkError)
   })
 
+  it('reads an explicit undefined in fallback as absent, so its default applies', async () => {
+    let now = 0
+    const { fetch, calls } = fakeFetch(sequence(() => jsonResponse(DOC), down))
+    const q = createClient(
+      { ...base, fetch, fallback: { stale: true, backoff: undefined } },
+      { now: () => now },
+    )
+    await q.get('guides/intro')
+    await q.get('guides/intro')
+    now = 29_000
+    await expect(q.get('guides/intro')).resolves.toMatchObject({ key: DOC.key })
+    expect(calls).toHaveLength(2)
+    const off = createClient({
+      ...base,
+      fetch: fakeFetch(down).fetch,
+      fallback: { stale: undefined },
+    })
+    await expect(off.get('guides/intro')).rejects.toBeInstanceOf(NetworkError)
+  })
+
   it('turns the stale fallback on with fallback: { stale: true } alone', async () => {
     const { fetch } = fakeFetch(sequence(() => jsonResponse(DOC), down))
     const q = createClient({ ...base, fetch, fallback: { stale: true } })
@@ -525,6 +545,16 @@ describe('timeout', () => {
       const q = createClient(testConfig({ fetch, timeout }))
       await expect(q.get('guides/intro')).resolves.toMatchObject({ key: DOC.key })
     }
+  })
+
+  it('hands fetch a signal that aborts at the deadline', async () => {
+    const { fetch, calls } = fakeFetch(() => new Promise<Response>(() => {}))
+    const q = createClient(testConfig({ fetch, timeout: 0.05 }))
+    await expect(q.get('guides/intro')).rejects.toBeInstanceOf(TimeoutError)
+    const { signal } = calls[0].init
+    expect(signal).toBeInstanceOf(AbortSignal)
+    expect(signal!.aborted).toBe(true)
+    expect(signal!.reason).toMatchObject({ name: 'TimeoutError' })
   })
 
   it('sends no signal when the timeout is 0', async () => {

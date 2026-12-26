@@ -147,9 +147,10 @@ export function createClient(config: QuilletConfig, deps: ClientDependencies = {
   const authorization = basicAuth(config.key.id, config.key.secret)
   // A configuration written before these settings existed reads as their defaults.
   const timeout = config.timeout ?? DEFAULTS.timeout
+  // An explicit `undefined` counts as absent, so the default applies.
   const ladder = createFallback({
-    ...DEFAULTS.fallback,
-    ...config.fallback,
+    stale: config.fallback?.stale ?? DEFAULTS.fallback.stale,
+    backoff: config.fallback?.backoff ?? DEFAULTS.fallback.backoff,
     snapshot: deps.snapshot ?? null,
     now: deps.now ?? Date.now,
     onFallback: config.onFallback,
