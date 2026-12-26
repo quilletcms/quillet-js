@@ -356,6 +356,13 @@ already, such as one whose publish failed, run `gh workflow run publish.yml -f t
   `FallbackSource`, `Snapshot` and `ClientStatus`.
 - A read answered 401, 403, 404 or 410 drops its last good answer and its snapshot entry until it
   answers again, and any answer below 500 ends an outage.
+- `quillet-sdk snapshot --out <file> [--lake <name>]... [--key <key>]... [--locale <tag>]...`
+  reads each lake and key once per locale with the delivery key and writes a snapshot file; if
+  any read fails it writes nothing and exits 1. Its entries are keyed without the origin, so a
+  client configured with another CMS address reads them. `quillet()` and `quilletNext()` load the
+  file `fallback.snapshot` names, relative to the working directory, and refuse one made for
+  another project or environment. New exports from `./node`: `loadSnapshot`, `writeSnapshot`
+  and `WriteSnapshotOptions`.
 
 ### 1.2.0
 

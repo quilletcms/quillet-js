@@ -202,9 +202,13 @@ export interface QuilletConfig {
    * - `backoff`: seconds after an outage during which a read that has a
    *   fallback is answered from it without trying the network. A read with
    *   none still tries. Default 30; 0 tries the network every time.
-   * - `snapshot`: the path of a snapshot file, answered from when there is no
-   *   last good answer. The client itself reads only the `Snapshot` it is
-   *   handed in `ClientDependencies.snapshot`.
+   * - `snapshot`: the path of a snapshot file (`quillet-sdk snapshot` writes
+   *   one), answered from when there is no last good answer. `quillet()` and
+   *   `quilletNext()` load it with `loadSnapshot`, a relative path resolved
+   *   against the working directory they load the configuration from, and
+   *   refuse one made for another project or environment. `createClient`
+   *   itself reads only the `Snapshot` it is handed in
+   *   `ClientDependencies.snapshot`.
    *
    * A read is answered, in order: from a fresh cache entry; inside the back-off
    * window, from its fallback; from the network; on an outage, from the last

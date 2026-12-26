@@ -63,6 +63,8 @@ describe('entry points', () => {
       'fromEnv',
       'CONFIG_FILES',
       'generateTypes',
+      'loadSnapshot',
+      'writeSnapshot',
       'ETAG_HEADER_PREFIX',
       'nodeAssetListener',
     ])

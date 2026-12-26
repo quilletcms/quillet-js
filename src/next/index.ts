@@ -2,6 +2,7 @@ import { createAssetHandler, type AssetHandler } from '../core/asset-handler.js'
 import { createClient, type QuilletClient } from '../core/client.js'
 import type { Transport } from '../core/types.js'
 import { loadConfig, type ConfigOverrides, type LoadOptions } from '../node/config.js'
+import { configuredSnapshot } from '../node/snapshot.js'
 
 type NextInit = RequestInit & { next?: { tags?: string[]; revalidate?: number | false } }
 
@@ -115,9 +116,9 @@ export function withNextCache(
 }
 
 /**
- * A client for the App Router: config as `quillet()` loads it, Next's fetch
- * cache doing the caching (the in-memory store is off, so two layers never
- * disagree), every read tagged for `revalidateTag`.
+ * A client for the App Router: config and `fallback.snapshot` as `quillet()`
+ * loads them, Next's fetch cache doing the caching (the in-memory store is off,
+ * so two layers never disagree), every read tagged for `revalidateTag`.
  */
 export function quilletNext(
   overrides: ConfigOverrides = {},
@@ -134,8 +135,8 @@ export function quilletNext(
     },
     // No signal reaches Next's fetch: Next reads one as an opt-out of its request
     // memoization. The timeout still holds; a request that runs out finishes in
-    // the background.
-    { cache: null, signal: false },
+    // the background. The snapshot is loaded as `quillet()` loads it.
+    { cache: null, signal: false, snapshot: configuredSnapshot(config, load.cwd) },
   )
 }
 
