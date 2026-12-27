@@ -3,8 +3,8 @@
 The JavaScript read client for [Quillet](https://quillet.kozakov.dev), a self-hosted headless CMS.
 A website uses it to read what content managers have published: documents, data lakes, files,
 search results and, when asked, a draft. It also fills `{{ variables }}`, renders Markdown to
-sanitised HTML, serves private files from your own site, and generates TypeScript types for your
-components.
+sanitised HTML, serves private files from your own site, keeps answering from saved copies while
+the CMS cannot be reached, and generates TypeScript types for your components.
 
 **Documentation: [quillet.kozakov.dev/docs/sdk](https://quillet.kozakov.dev/docs/sdk/)**
 
@@ -58,11 +58,11 @@ reaches a browser is a key anyone can copy.
 - [Next.js](https://quillet.kozakov.dev/docs/sdk/nextjs/)
 - [Static sites](https://quillet.kozakov.dev/docs/sdk/static-sites/)
 - [Data lakes](https://quillet.kozakov.dev/docs/sdk/data-lakes/)
+- [Outage fallback and snapshots](https://quillet.kozakov.dev/docs/sdk/outage-fallback/)
+- [Changelog](https://quillet.kozakov.dev/docs/sdk/changelog/)
 
-## Changelog and contributing
+## Contributing
 
-[CHANGELOG.md](https://github.com/quilletcms/quillet-js/blob/main/CHANGELOG.md) lists what each
-release changed, and
 [CONTRIBUTING.md](https://github.com/quilletcms/quillet-js/blob/main/CONTRIBUTING.md) covers
 development and releases.
 

@@ -51,6 +51,7 @@ describe('quillet-sdk types', () => {
     const t = io()
     expect(await main(['nope'], t.io)).toBe(1)
     expect(t.err[0]).toContain('usage: quillet-sdk types')
+    expect(t.err[0]).toContain('quillet-sdk snapshot --out <file>')
     const u = io(fakeFetch(() => new Response('')).fetch)
     expect(await main(['types'], { ...u.io, env: {} })).toBe(1)
     expect(u.err[0]).toMatch(/QUILLET_MANAGEMENT_KEY|missing/)

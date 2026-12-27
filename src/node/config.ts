@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { basename, dirname, join, resolve } from 'node:path'
 import { ConfigError } from '../core/errors.js'
+import { isObject } from '../core/fallback.js'
 import { DEFAULTS, type AssetsConfig, type QuilletConfig } from '../core/types.js'
 
 export const CONFIG_FILES = [
@@ -22,6 +23,12 @@ export interface ConfigOverrides {
   cache?: Partial<QuilletConfig['cache']>
   assets?: Partial<AssetsConfig>
   retry?: Partial<QuilletConfig['retry']>
+  /** Seconds per attempt; see `QuilletConfig.timeout`. */
+  timeout?: number
+  /** See `QuilletConfig.fallback`. */
+  fallback?: NonNullable<QuilletConfig['fallback']>
+  /** Code only, like `fetch`: a config file cannot hold a function. */
+  onFallback?: QuilletConfig['onFallback']
   fetch?: typeof fetch
 }
 
@@ -41,6 +48,8 @@ const FILE_KEYS = new Set([
   'cache',
   'assets',
   'retry',
+  'timeout',
+  'fallback',
 ])
 /**
  * The Quillet CLI shares `.quilletrc` with the SDK and stores its own settings
@@ -49,6 +58,7 @@ const FILE_KEYS = new Set([
  */
 const CLI_KEYS = new Set(['sync'])
 const ASSET_KEYS = new Set(['mode', 'path', 'proxyPublic', 'maxAge'])
+const FALLBACK_KEYS = new Set(['stale', 'backoff', 'snapshot'])
 /** The API's own slug shape, for `project` and `env`. */
 const SLUG = /^[a-z0-9][a-z0-9-]*$/
 /**
@@ -163,7 +173,7 @@ function merge(...layers: ConfigOverrides[]): ConfigOverrides {
     for (const [k, v] of Object.entries(layer) as [keyof ConfigOverrides, unknown][]) {
       if (v === undefined) continue
       if (
-        (k === 'key' || k === 'cache' || k === 'assets' || k === 'retry') &&
+        (k === 'key' || k === 'cache' || k === 'assets' || k === 'retry' || k === 'fallback') &&
         v &&
         typeof v === 'object'
       ) {
@@ -185,14 +195,31 @@ export function loadConfig(
   const cwd = options.cwd ?? process.cwd()
   const file = findConfigFile(cwd, env)
   const fromFile = file ? readConfigFile(file, env) : {}
+  const problems: string[] = []
+  // A `true`, a string or a list would otherwise read as no setting at all, silently.
+  if ('fallback' in fromFile && !isObject(fromFile.fallback)) {
+    problems.push('fallback must be an object of stale, backoff and snapshot')
+    delete fromFile.fallback
+  }
+  // The file is found by walking up from `cwd`, so a path written in it is the
+  // file's own: relative to its directory, whatever directory the process starts in.
+  const snapshot = fromFile.fallback?.snapshot
+  if (file && typeof snapshot === 'string' && snapshot)
+    fromFile.fallback = { ...fromFile.fallback, snapshot: resolve(dirname(file), snapshot) }
   const merged = merge(
-    { refs: DEFAULTS.refs, cache: DEFAULTS.cache, assets: DEFAULTS.assets, retry: DEFAULTS.retry },
+    {
+      refs: DEFAULTS.refs,
+      cache: DEFAULTS.cache,
+      assets: DEFAULTS.assets,
+      retry: DEFAULTS.retry,
+      timeout: DEFAULTS.timeout,
+      fallback: DEFAULTS.fallback,
+    },
     fromFile,
     fromEnv(env),
     overrides,
   )
 
-  const problems: string[] = []
   const missing: string[] = []
   if (!merged.apiUrl) missing.push('apiUrl (QUILLET_API_URL)')
   if (!merged.project) missing.push('project (QUILLET_PROJECT)')
@@ -235,6 +262,27 @@ export function loadConfig(
   const retry = { ...DEFAULTS.retry, ...merged.retry }
   if (!Number.isInteger(retry.attempts) || retry.attempts < 0)
     problems.push(`retry.attempts must be zero or more, got ${retry.attempts}`)
+  const timeout = merged.timeout ?? DEFAULTS.timeout
+  if (typeof timeout !== 'number' || !Number.isFinite(timeout) || timeout < 0)
+    problems.push(`timeout must be zero or more seconds, got ${timeout}`)
+  const fallback = { ...DEFAULTS.fallback, ...merged.fallback }
+  if (typeof fallback.stale !== 'boolean')
+    problems.push(`fallback.stale must be true or false, got ${fallback.stale}`)
+  if (
+    typeof fallback.backoff !== 'number' ||
+    !Number.isFinite(fallback.backoff) ||
+    fallback.backoff < 0
+  )
+    problems.push(`fallback.backoff must be zero or more seconds, got ${fallback.backoff}`)
+  if (
+    fallback.snapshot !== undefined &&
+    (typeof fallback.snapshot !== 'string' || !fallback.snapshot)
+  )
+    problems.push('fallback.snapshot must be the path of a snapshot file')
+  for (const k of Object.keys(merged.fallback ?? {}))
+    if (!FALLBACK_KEYS.has(k)) problems.push(`fallback.${k} is not an option`)
+  if (merged.onFallback !== undefined && typeof merged.onFallback !== 'function')
+    problems.push('onFallback must be a function')
 
   if (problems.length) {
     throw new ConfigError(`Quillet configuration is not usable — ${problems.join('; ')}`, {
@@ -252,8 +300,11 @@ export function loadConfig(
     cache,
     assets,
     retry,
+    timeout,
+    fallback,
   }
   if (merged.locale) config.locale = merged.locale
+  if (merged.onFallback) config.onFallback = merged.onFallback
   if (merged.fetch) config.fetch = merged.fetch
   return config
 }

@@ -15,7 +15,9 @@ npm run api:sync -- ../quillet-cms/openapi.json   # refresh the wire types from 
 
 ## Releasing
 
-Add the release's entry to `CHANGELOG.md` first. A release is then cut from `main` by the
+The changelog is a page of the documentation site,
+[quillet.kozakov.dev/docs/sdk/changelog](https://quillet.kozakov.dev/docs/sdk/changelog/), whose
+words live in the site's CMS. Add the release's entry there. A release is cut from `main` by the
 `release` workflow, run by hand:
 
 ```bash
@@ -27,7 +29,8 @@ gh workflow run release.yml -f dry_run=true        # check, build and pack; push
 It runs the checks, sets the version in `package.json`, commits it to `main`, tags it `v<version>`,
 publishes that tag to npm and opens a GitHub release with notes from the commits since the last
 tag. It stops before tagging if the tag or the npm version already exists, or if the `NPM_TOKEN`
-secret is not set in the repository's `npm` environment.
+secret is not set in the repository's `npm` environment. The run waits for an approval of that
+environment twice: before it tags, and before it publishes.
 
 Nothing publishes on its own: pushing a tag starts no workflow. To publish a tag that exists
 already, such as one whose publish failed, run `gh workflow run publish.yml -f tag=v1.0.0`.

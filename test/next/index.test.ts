@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { assetRoute, quilletNext, tagsFor, withNextCache } from '../../src/next/index.js'
-import { fakeFetch, jsonResponse } from '../helpers/fake-fetch.js'
+import { down, fakeFetch, jsonResponse, sequence } from '../helpers/fake-fetch.js'
 import { testConfig } from '../helpers/config.js'
+import { TimeoutError } from '../../src/core/errors.js'
+import type { FallbackEvent } from '../../src/core/types.js'
 import document from '../fixtures/document.json' with { type: 'json' }
 import lake from '../fixtures/lake.json' with { type: 'json' }
 
@@ -144,6 +146,30 @@ describe('quilletNext', () => {
     const init = calls[1].init as { next?: { tags: string[]; revalidate: number | false } }
     expect(init.next?.tags).toContain('quillet:landing/hero')
     expect(init.next?.revalidate).toBe(300)
+  })
+
+  it('answers the last good copy when Quillet is down', async () => {
+    const { fetch } = fakeFetch(
+      sequence(() => jsonResponse(document, { headers: { etag: 'W/"1"' } }), down),
+    )
+    const events: FallbackEvent[] = []
+    const q = quilletNext(
+      { fetch, fallback: { stale: true, backoff: 30 }, onFallback: (e) => events.push(e) },
+      { cwd: '/', env },
+    )
+    const first = await q.get('guides/intro')
+    expect((await q.get('guides/intro')).content).toEqual(first.content)
+    expect(events.map((e) => e.source)).toEqual(['stale'])
+    expect(q.status().degraded).toBe(true)
+  })
+
+  it('hands Next no signal, so its request memoization is untouched, and still times out', async () => {
+    const { fetch, calls } = fakeFetch(() => new Promise<Response>(() => {}))
+    const q = quilletNext({ fetch, timeout: 0.05 }, { cwd: '/', env })
+    await expect(q.get('guides/intro')).rejects.toBeInstanceOf(TimeoutError)
+    expect(calls).toHaveLength(1)
+    expect(calls[0].init.signal).toBeUndefined()
+    expect('signal' in calls[0].init).toBe(false)
   })
 
   it('tags a lake read made through the client', async () => {

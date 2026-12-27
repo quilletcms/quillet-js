@@ -31,6 +31,8 @@ describe('entry points', () => {
       'NetworkError',
       'ConfigError',
       'MissingVariableError',
+      'TimeoutError',
+      'snapshotKey',
     ])
       expect(core, name).toHaveProperty(name)
   })
@@ -44,6 +46,7 @@ describe('entry points', () => {
       'tree',
       'lake',
       'invalidate',
+      'status',
       'renderMarkdown',
       'assets',
     ])
@@ -60,6 +63,8 @@ describe('entry points', () => {
       'fromEnv',
       'CONFIG_FILES',
       'generateTypes',
+      'loadSnapshot',
+      'writeSnapshot',
       'ETAG_HEADER_PREFIX',
       'nodeAssetListener',
     ])

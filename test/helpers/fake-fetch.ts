@@ -37,3 +37,8 @@ export function sequence(...responses: Array<() => Response>) {
   let i = 0
   return () => responses[Math.min(i++, responses.length - 1)]()
 }
+
+/** A handler standing in for a CMS that cannot be reached: it throws as `fetch` does. */
+export function down(): never {
+  throw new TypeError('fetch failed')
+}

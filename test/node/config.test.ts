@@ -139,7 +139,67 @@ describe('loadConfig', () => {
       cache: { ttl: 0 },
       assets: { mode: 'proxy', path: '/media', proxyPublic: false, maxAge: 300 },
       retry: { attempts: 2 },
+      timeout: 10,
+      fallback: { stale: false, backoff: 30 },
     })
+  })
+
+  it('reads timeout and fallback from the file', () => {
+    const root = dir({
+      '.quilletrc':
+        '{ "apiUrl": "https://cms.test", "project": "acme", "env": "main", "fallback": { "stale": true, "backoff": 5 }, "timeout": 2 }',
+    })
+    const config = loadConfig({}, { cwd: root, env: KEY })
+    expect(config.timeout).toBe(2)
+    expect(config.fallback).toEqual({ stale: true, backoff: 5 })
+    const withSnapshot = dir({
+      '.quilletrc': '{ "fallback": { "snapshot": "quillet-snapshot.json" } }',
+    })
+    expect(loadConfig({}, { cwd: withSnapshot, env: FULL }).fallback).toEqual({
+      stale: false,
+      backoff: 30,
+      snapshot: join(withSnapshot, 'quillet-snapshot.json'),
+    })
+  })
+
+  it('resolves a snapshot path in the file against its directory, and leaves one in code alone', () => {
+    const root = dir({ '.quilletrc': '{ "fallback": { "snapshot": "snaps/site.json" } }' })
+    const child = join(root, 'apps', 'site')
+    mkdirSync(child, { recursive: true })
+    expect(loadConfig({}, { cwd: child, env: FULL }).fallback?.snapshot).toBe(
+      join(root, 'snaps', 'site.json'),
+    )
+    const absolute = dir({ '.quilletrc': '{ "fallback": { "snapshot": "/srv/snap.json" } }' })
+    expect(loadConfig({}, { cwd: absolute, env: FULL }).fallback?.snapshot).toBe('/srv/snap.json')
+    expect(
+      loadConfig({ fallback: { snapshot: 'snap.json' } }, { cwd: child, env: FULL }).fallback
+        ?.snapshot,
+    ).toBe('snap.json')
+  })
+
+  it('refuses an unknown fallback option', () => {
+    const root = dir({ '.quilletrc': '{ "fallback": { "bogus": 1 } }' })
+    expect(() => loadConfig({}, { cwd: root, env: FULL })).toThrow(ConfigError)
+    expect(() => loadConfig({}, { cwd: root, env: FULL })).toThrow(
+      /fallback\.bogus is not an option/,
+    )
+  })
+
+  it('refuses a fallback that is not an object', () => {
+    for (const value of ['true', '"stale"', '[]', '[true]', 'null', '5']) {
+      const root = dir({ '.quilletrc': `{ "fallback": ${value} }` })
+      expect(() => loadConfig({}, { cwd: root, env: FULL }), value).toThrow(ConfigError)
+      expect(() => loadConfig({}, { cwd: root, env: FULL }), value).toThrow(
+        /fallback must be an object/,
+      )
+    }
+  })
+
+  it('takes onFallback from code only', () => {
+    const onFallback = () => {}
+    expect(loadConfig({ onFallback }, { cwd: dir(), env: FULL }).onFallback).toBe(onFallback)
+    const root = dir({ '.quilletrc': '{ "onFallback": "x" }' })
+    expect(() => loadConfig({}, { cwd: root, env: FULL })).toThrow(/onFallback/)
   })
 
   it('layers code over env over file over defaults, and QUILLET_ENV beats the file', () => {
@@ -186,6 +246,19 @@ describe('loadConfig', () => {
       /assets\.path/,
     )
     expect(() => loadConfig({ cache: { ttl: -1 } }, { cwd: dir(), env })).toThrow(/cache\.ttl/)
+    expect(() => loadConfig({ timeout: -1 }, { cwd: dir(), env })).toThrow(/timeout/)
+    expect(() => loadConfig({ fallback: { backoff: -1 } }, { cwd: dir(), env })).toThrow(
+      /fallback\.backoff/,
+    )
+    expect(() => loadConfig({ fallback: { stale: 'yes' as never } }, { cwd: dir(), env })).toThrow(
+      /fallback\.stale/,
+    )
+    expect(() => loadConfig({ fallback: { snapshot: '' } }, { cwd: dir(), env })).toThrow(
+      /fallback\.snapshot/,
+    )
+    expect(() => loadConfig({ onFallback: 'x' as never }, { cwd: dir(), env })).toThrow(
+      /onFallback/,
+    )
     expect(() =>
       loadConfig(
         { apiUrl: 'cms.test' },
