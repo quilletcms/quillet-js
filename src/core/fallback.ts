@@ -5,8 +5,15 @@ import type { ClientStatus, FallbackEvent, FallbackSource, Snapshot } from './ty
 /** `/d/v1/<project>/<env>`, the first one in a path, and what follows it. */
 const DELIVERY_ROOT = /\/d\/v1\/[^/]+\/[^/]+(.*)$/
 
-/** Code-unit order, never locale order: the same in every language and on every machine. */
-const byCodeUnit = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0)
+/**
+ * Code-unit order, never locale order: the same in every language and on every
+ * machine. Snapshot keys and the bytes of a snapshot file both depend on it.
+ */
+export const byCodeUnit = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0)
+
+/** A plain object: not null and not an array. */
+export const isObject = (value: unknown): value is Record<string, unknown> =>
+  value !== null && typeof value === 'object' && !Array.isArray(value)
 
 /**
  * The key a read is filed under in a `Snapshot`: the same for the same request
@@ -112,10 +119,7 @@ export function createFallback(options: FallbackOptions): Fallback {
   const { now } = options
   // A snapshot whose `entries` is missing or not a plain object holds nothing.
   const given: unknown = options.snapshot?.entries
-  const entries =
-    given !== null && typeof given === 'object' && !Array.isArray(given)
-      ? (given as Record<string, unknown>)
-      : null
+  const entries = isObject(given) ? given : null
   // Kept only when it can be used: a client without `fallback.stale` holds nothing extra.
   const lastGood = options.stale ? new ResponseCache(LAST_GOOD_MAX, now) : null
   /**

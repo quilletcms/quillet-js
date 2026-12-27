@@ -2,24 +2,20 @@ import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node
 import { dirname, resolve } from 'node:path'
 import { basicAuth } from '../core/auth.js'
 import { ConfigError, errorFromResponse } from '../core/errors.js'
-import { snapshotKey } from '../core/fallback.js'
+import { byCodeUnit, isObject, snapshotKey } from '../core/fallback.js'
 import { assertKey, assertLakeName } from '../core/keys.js'
 import { deliveryUrl, readJson, requestWithRetry } from '../core/transport.js'
 import { DEFAULTS, type QuilletConfig, type Snapshot } from '../core/types.js'
 import type { BinIo } from './bin.js'
 import { loadConfig } from './config.js'
 
-const isObject = (value: unknown): value is Record<string, unknown> =>
-  value !== null && typeof value === 'object' && !Array.isArray(value)
-
-/** Code-unit order, never locale order: the same in every language and on every machine. */
-const byCodeUnit = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0)
-
 /**
  * Reads the snapshot file at `path` for a client of `config`'s project and
  * environment. A relative `path` is resolved against `cwd` (default
- * `process.cwd()`), the same directory `loadConfig` starts its search for a
- * config file from — not the directory the config file sits in.
+ * `process.cwd()`); an absolute one is used as it is. A `fallback.snapshot`
+ * written in a config file reaches this already resolved against the
+ * directory of that file (`loadConfig` does it), so only a path given in code
+ * is taken from `cwd`.
  *
  * Refused with a `ConfigError`, each naming the resolved path: a file that does
  * not exist or cannot be read, one that is not JSON, one whose `format` is not
@@ -88,6 +84,7 @@ function serializeSnapshot(snapshot: Snapshot): string {
   return `${JSON.stringify(ordered, null, 2)}\n`
 }
 
+/** What `writeSnapshot` reads and where it writes: the flags of `quillet-sdk snapshot`. */
 export interface WriteSnapshotOptions {
   /** Where to write the file, relative to `io.cwd`. */
   out: string
@@ -101,8 +98,9 @@ export interface WriteSnapshotOptions {
 
 /**
  * What `quillet-sdk snapshot` does: reads each lake and each document key once
- * per locale, with the delivery key and the configuration `loadConfig` finds
- * from `io.cwd` (its `refs`, `retry` and `timeout`), and writes the answers as
+ * per locale (a name, key or locale given twice is read once), with the
+ * delivery key and the configuration `loadConfig` finds from `io.cwd` (its
+ * `refs`, `retry` and `timeout`), and writes the answers as
  * a `Snapshot` for `fallback.snapshot` to name. Each entry is filed under the
  * `snapshotKey` of the URL the client itself would request, so a client on any
  * origin finds it.
@@ -124,11 +122,12 @@ export async function writeSnapshot(
   const authorization = basicAuth(config.key.id, config.key.secret)
   const locales = options.locales.length ? options.locales : [config.locale]
 
-  const urls: string[] = []
+  // A Set, so a lake, key or locale named twice is still read once.
+  const urls = new Set<string>()
   for (const locale of locales) {
-    for (const name of options.lakes) urls.push(deliveryUrl(config, `/lake/${name}`, { locale }))
+    for (const name of options.lakes) urls.add(deliveryUrl(config, `/lake/${name}`, { locale }))
     for (const key of options.keys)
-      urls.push(deliveryUrl(config, `/content/${key}`, { locale, refs: config.refs }))
+      urls.add(deliveryUrl(config, `/content/${key}`, { locale, refs: config.refs }))
   }
 
   const entries: Record<string, unknown> = {}

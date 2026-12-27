@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { basename, dirname, join, resolve } from 'node:path'
 import { ConfigError } from '../core/errors.js'
+import { isObject } from '../core/fallback.js'
 import { DEFAULTS, type AssetsConfig, type QuilletConfig } from '../core/types.js'
 
 export const CONFIG_FILES = [
@@ -66,9 +67,6 @@ const SLUG = /^[a-z0-9][a-z0-9-]*$/
  * logged, or sent as `apiUrl`; the SDK reads these from the environment itself.
  */
 const CREDENTIAL_VARS = new Set(['QUILLET_KEY_SECRET', 'QUILLET_KEY_ID', 'QUILLET_MANAGEMENT_KEY'])
-
-const isObject = (value: unknown): value is Record<string, unknown> =>
-  value !== null && typeof value === 'object' && !Array.isArray(value)
 
 /** `QUILLET_CONFIG`, else the first of `CONFIG_FILES` found walking up from `cwd`. */
 export function findConfigFile(cwd: string, env: NodeJS.ProcessEnv): string | null {
@@ -203,6 +201,11 @@ export function loadConfig(
     problems.push('fallback must be an object of stale, backoff and snapshot')
     delete fromFile.fallback
   }
+  // The file is found by walking up from `cwd`, so a path written in it is the
+  // file's own: relative to its directory, whatever directory the process starts in.
+  const snapshot = fromFile.fallback?.snapshot
+  if (file && typeof snapshot === 'string' && snapshot)
+    fromFile.fallback = { ...fromFile.fallback, snapshot: resolve(dirname(file), snapshot) }
   const merged = merge(
     {
       refs: DEFAULTS.refs,

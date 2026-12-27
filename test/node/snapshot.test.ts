@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readdirSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, renameSync, writeFileSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -150,6 +150,37 @@ describe('quillet-sdk snapshot', () => {
       '/content/guides/intro?locale=de-DE&refs=1',
       '/lake/site?locale=de-DE',
     ])
+  })
+
+  it('reads a repeated lake, key or locale once', async () => {
+    const { fetch, calls } = fakeFetch(answer)
+    const t = await tmp({ '.quilletrc': JSON.stringify(RC) })
+    const code = await main(
+      [
+        'snapshot',
+        '--out',
+        'snap.json',
+        '--lake',
+        'site',
+        '--lake',
+        'site',
+        '--key',
+        'guides/intro',
+        '--key',
+        'guides/intro',
+        '--locale',
+        'en-US',
+        '--locale',
+        'en-US',
+      ],
+      t.io({ fetch, env: KEY_ENV }),
+    )
+    expect(code).toBe(0)
+    expect(calls.map((c) => c.url)).toEqual([
+      'https://cms.example.com/d/v1/handbook/prod/lake/site?locale=en-US',
+      'https://cms.example.com/d/v1/handbook/prod/content/guides/intro?locale=en-US&refs=3',
+    ])
+    expect(t.out).toEqual([`wrote ${join(t.cwd, 'snap.json')} (2 entries)`])
   })
 
   it('writes nothing when one read fails', async () => {
@@ -319,14 +350,51 @@ describe('a client with fallback.snapshot', () => {
     expect((await q.get('guides/intro')).key).toBe(DOC.key)
   })
 
-  it('takes the path from the config file, relative to the working directory', async () => {
+  it('takes a relative path in .quilletrc from the directory of that file', async () => {
     const t = await written()
     writeFileSync(
       join(t.cwd, '.quilletrc'),
       JSON.stringify({ ...RC, fallback: { snapshot: 'snap.json' } }),
     )
-    const q = quillet({ fetch: fakeFetch(down).fetch }, { cwd: t.cwd, env: elsewhere })
+    const child = join(t.cwd, 'apps', 'site')
+    mkdirSync(child, { recursive: true })
+    const q = quillet({ fetch: fakeFetch(down).fetch }, { cwd: child, env: elsewhere })
     expect((await q.get('guides/intro')).key).toBe(DOC.key)
+    const next = quilletNext({ fetch: fakeFetch(down).fetch }, { cwd: child, env: elsewhere })
+    expect((await next.get('guides/intro')).key).toBe(DOC.key)
+  })
+
+  it('takes a relative path given in code from the working directory', async () => {
+    const t = await written()
+    const child = join(t.cwd, 'apps', 'site')
+    mkdirSync(child, { recursive: true })
+    renameSync(join(t.cwd, 'snap.json'), join(child, 'snap.json'))
+    const q = quillet(
+      { fetch: fakeFetch(down).fetch, fallback: { snapshot: 'snap.json' } },
+      { cwd: child, env: elsewhere },
+    )
+    expect((await q.get('guides/intro')).key).toBe(DOC.key)
+  })
+
+  it('answers a read in a locale from the entry for that locale', async () => {
+    const t = await tmp({ '.quilletrc': JSON.stringify(RC) })
+    const code = await main(
+      ['snapshot', '--out', 'snap.json', '--key', 'guides/intro', '--locale', 'uk-UA'],
+      t.io({ fetch: fakeFetch(answer).fetch, env: KEY_ENV }),
+    )
+    expect(code).toBe(0)
+    expect(Object.keys(JSON.parse(await t.read('snap.json')).entries)).toEqual([
+      '/content/guides/intro?locale=uk-UA&refs=3',
+    ])
+    const { fetch, calls } = fakeFetch(down)
+    const q = quillet(
+      { fetch, fallback: { snapshot: 'snap.json' } },
+      { cwd: t.cwd, env: elsewhere },
+    )
+    expect((await q.get('guides/intro', { locale: 'uk-UA' })).key).toBe(DOC.key)
+    expect(calls[0].url).toBe(
+      'http://quillet.internal:8080/d/v1/handbook/prod/content/guides/intro?locale=uk-UA&refs=3',
+    )
   })
 
   it('refuses at start a snapshot of another project, and throws on an outage without one', async () => {

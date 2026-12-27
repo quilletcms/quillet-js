@@ -158,8 +158,23 @@ describe('loadConfig', () => {
     expect(loadConfig({}, { cwd: withSnapshot, env: FULL }).fallback).toEqual({
       stale: false,
       backoff: 30,
-      snapshot: 'quillet-snapshot.json',
+      snapshot: join(withSnapshot, 'quillet-snapshot.json'),
     })
+  })
+
+  it('resolves a snapshot path in the file against its directory, and leaves one in code alone', () => {
+    const root = dir({ '.quilletrc': '{ "fallback": { "snapshot": "snaps/site.json" } }' })
+    const child = join(root, 'apps', 'site')
+    mkdirSync(child, { recursive: true })
+    expect(loadConfig({}, { cwd: child, env: FULL }).fallback?.snapshot).toBe(
+      join(root, 'snaps', 'site.json'),
+    )
+    const absolute = dir({ '.quilletrc': '{ "fallback": { "snapshot": "/srv/snap.json" } }' })
+    expect(loadConfig({}, { cwd: absolute, env: FULL }).fallback?.snapshot).toBe('/srv/snap.json')
+    expect(
+      loadConfig({ fallback: { snapshot: 'snap.json' } }, { cwd: child, env: FULL }).fallback
+        ?.snapshot,
+    ).toBe('snap.json')
   })
 
   it('refuses an unknown fallback option', () => {

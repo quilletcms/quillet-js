@@ -360,9 +360,9 @@ already, such as one whose publish failed, run `gh workflow run publish.yml -f t
   reads each lake and key once per locale with the delivery key and writes a snapshot file; if
   any read fails it writes nothing and exits 1. Its entries are keyed without the origin, so a
   client configured with another CMS address reads them. `quillet()` and `quilletNext()` load the
-  file `fallback.snapshot` names, relative to the working directory, and refuse one made for
-  another project or environment. New exports from `./node`: `loadSnapshot`, `writeSnapshot`
-  and `WriteSnapshotOptions`.
+  file `fallback.snapshot` names (relative to the config file it is written in, or to the working
+  directory when given in code) and refuse one made for another project or environment. New
+  exports from `./node`: `loadSnapshot`, `writeSnapshot` and `WriteSnapshotOptions`.
 
 ### 1.2.0
 

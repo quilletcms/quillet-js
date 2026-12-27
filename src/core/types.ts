@@ -204,10 +204,11 @@ export interface QuilletConfig {
    *   none still tries. Default 30; 0 tries the network every time.
    * - `snapshot`: the path of a snapshot file (`quillet-sdk snapshot` writes
    *   one), answered from when there is no last good answer. `quillet()` and
-   *   `quilletNext()` load it with `loadSnapshot`, a relative path resolved
-   *   against the working directory they load the configuration from, and
-   *   refuse one made for another project or environment. `createClient`
-   *   itself reads only the `Snapshot` it is handed in
+   *   `quilletNext()` load it with `loadSnapshot` and refuse one made for
+   *   another project or environment. A relative path written in a config
+   *   file is resolved against the directory of that file; one given in code,
+   *   against the working directory (`cwd`); an absolute one is used as it
+   *   is. `createClient` itself reads only the `Snapshot` it is handed in
    *   `ClientDependencies.snapshot`.
    *
    * A read is answered, in order: from a fresh cache entry; inside the back-off
