@@ -1,5 +1,5 @@
 import { ResponseCache } from './cache.js'
-import { NetworkError, QuilletError } from './errors.js'
+import { isQuilletAnswer, NetworkError, QuilletError } from './errors.js'
 import type { ClientStatus, FallbackEvent, FallbackSource, Snapshot } from './types.js'
 
 /** `/d/v1/<project>/<env>`, the first one in a path, and what follows it. */
@@ -73,8 +73,18 @@ export function isOutage(error: unknown): error is QuilletError {
   return error instanceof NetworkError || (error instanceof QuilletError && error.status >= 500)
 }
 
-/** Answers that say a read is gone for this key: its fallbacks must not bring it back. */
+/**
+ * Answers that say a read is gone for this key: its fallbacks must not bring it
+ * back. Only when Quillet itself gave them (`isQuilletAnswer`): the same status
+ * from something in front of it, such as an ingress default backend's 404, may
+ * come exactly as an outage begins, and withdraws nothing.
+ */
 const WITHDRAWN = new Set([401, 403, 404, 410])
+
+/** Whether an answer withdraws its read: a 401, 403, 404 or 410 in Quillet's own envelope. */
+function withdraws(error: QuilletError): boolean {
+  return WITHDRAWN.has(error.status) && isQuilletAnswer(error)
+}
 
 /** How many last good answers `fallback.stale` keeps; a constant, like the response cache's bound. */
 const LAST_GOOD_MAX = 1000
@@ -109,7 +119,9 @@ export interface Fallback {
   /**
    * A failed read. On an outage, the fallback to answer with (for a cacheable
    * read), or undefined to throw. An answer below 500 ends the outage, and a
-   * 401, 403, 404 or 410 withdraws the read. Anything else changes nothing.
+   * 401, 403, 404 or 410 that Quillet itself answered (its body a JSON object
+   * with a string `error`) withdraws the read; the same status with any other
+   * body withdraws nothing. Anything else changes nothing.
    */
   failed<T>(url: string, error: unknown, cacheable: boolean): Served<T> | undefined
   status(): ClientStatus
@@ -181,7 +193,7 @@ export function createFallback(options: FallbackOptions): Fallback {
       }
       if (error instanceof QuilletError && error.status > 0 && error.status < 500) {
         recover()
-        if (WITHDRAWN.has(error.status)) {
+        if (withdraws(error)) {
           lastGood?.delete(url)
           const key = snapshotKey(new URL(url))
           if (inSnapshot(key)) withdrawn.add(key)

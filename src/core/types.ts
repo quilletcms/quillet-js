@@ -217,10 +217,14 @@ export interface QuilletConfig {
    * read pinned with `at` or made with a `preview` token never falls back and is
    * never kept.
    *
-   * A read answered 401, 403, 404 or 410 is withdrawn: its last good answer is
-   * dropped and its snapshot entry is not used until it next answers well, so
-   * an outage never brings back a page that was unpublished or a key that lost
-   * access. A fresh response-cache hit counts as a use of the last good answer.
+   * A read that Quillet itself answered 401, 403, 404 or 410 is withdrawn: its
+   * last good answer is dropped and its snapshot entry is not used until it
+   * next answers well, so an outage never brings back a page that was
+   * unpublished or a key that lost access. Quillet's own answer is one whose
+   * body is a JSON object with a string `error`; the same status with any other
+   * body (an HTML page from a proxy, an empty body, other JSON) is thrown as
+   * usual and withdraws nothing. A fresh response-cache hit counts as a use of
+   * the last good answer.
    */
   fallback?: { stale?: boolean; backoff?: number; snapshot?: string }
   /**

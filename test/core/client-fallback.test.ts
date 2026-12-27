@@ -292,6 +292,46 @@ describe('a withdrawn read', () => {
     expect(events).toEqual([])
   })
 
+  /** A 404 written by something in front of Quillet, such as an ingress default backend. */
+  const proxyNotFound = () =>
+    new Response('<html><body>404 Not Found</body></html>', {
+      status: 404,
+      headers: { 'content-type': 'text/html' },
+    })
+
+  it('is still answered from its last good copy after a 404 Quillet did not write', async () => {
+    const events: FallbackEvent[] = []
+    const { fetch } = fakeFetch(sequence(() => jsonResponse(DOC), proxyNotFound, down))
+    const q = createClient(
+      testConfig({
+        fetch,
+        retry: { attempts: 0 },
+        fallback: { stale: true, backoff: 0 },
+        onFallback: (e) => events.push(e),
+      }),
+    )
+    await q.get('guides/intro')
+    await expect(q.get('guides/intro')).rejects.toBeInstanceOf(NotFoundError)
+    await expect(q.get('guides/intro')).resolves.toMatchObject({ key: DOC.key })
+    expect(events.map((e) => e.source)).toEqual(['stale'])
+  })
+
+  it('is still answered from the snapshot after a 404 Quillet did not write', async () => {
+    const events: FallbackEvent[] = []
+    const { fetch } = fakeFetch(sequence(proxyNotFound, down))
+    const q = createClient(
+      testConfig({
+        fetch,
+        fallback: { stale: false, backoff: 0 },
+        onFallback: (e) => events.push(e),
+      }),
+      { snapshot },
+    )
+    await expect(q.get('guides/intro')).rejects.toBeInstanceOf(NotFoundError)
+    await expect(q.get('guides/intro')).resolves.toMatchObject({ key: DOC.key })
+    expect(events.map((e) => e.source)).toEqual(['snapshot'])
+  })
+
   it('is withdrawn by 401, 403 and 410 too, and not by 400, 422 or 429', async () => {
     for (const status of [401, 403, 410]) {
       const { fetch } = fakeFetch(

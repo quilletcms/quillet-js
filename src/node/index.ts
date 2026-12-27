@@ -3,10 +3,11 @@ import { loadConfig, type ConfigOverrides, type LoadOptions } from './config.js'
 import { configuredSnapshot } from './snapshot.js'
 
 /**
- * A client from the config file and the environment (spec §3): `createClient(loadConfig(...))`,
- * with the snapshot `fallback.snapshot` names loaded by `loadSnapshot` (a relative path is
- * resolved against `options.cwd`, else the working directory). A snapshot that cannot be used
- * is a `ConfigError` here, not at the first outage.
+ * A client from the config file and the environment: `createClient(loadConfig(...))`, with the
+ * snapshot `fallback.snapshot` names loaded by `loadSnapshot`. A relative path written in a
+ * config file is resolved against the directory of that file; one given in code, against
+ * `options.cwd`, else the working directory. A snapshot that cannot be used is a `ConfigError`
+ * here, not at the first outage.
  */
 export function quillet(overrides: ConfigOverrides = {}, options: LoadOptions = {}): QuilletClient {
   const config = loadConfig(overrides, options)

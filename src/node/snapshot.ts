@@ -63,8 +63,10 @@ export function configuredSnapshot(config: QuilletConfig, cwd?: string): Snapsho
 }
 
 /**
- * The file's exact bytes, which any other client writing a snapshot from the
- * same answers must reproduce: JSON with a two-space indent and one trailing
+ * The file's layout, which any other client writing a snapshot from the same
+ * answers follows, so that the bytes match for ordinary content (a client in
+ * another language may still write a very small or very large fractional
+ * number differently): JSON with a two-space indent and one trailing
  * newline; the top-level keys in the order `format`, `project`, `env`,
  * `createdAt`, `entries`; `entries` sorted by key in code-unit order; every
  * entry the answer's JSON body as parsed, re-serialized as `JSON.stringify`

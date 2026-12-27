@@ -87,11 +87,25 @@ function redactDeep(value: unknown, secret: string | undefined): unknown {
   return value
 }
 
+/** The errors `errorFromResponse` built from Quillet's own envelope. */
+const fromEnvelope = new WeakSet<QuilletError>()
+
+/**
+ * Whether Quillet itself wrote the answer an error was built from: its body was
+ * a JSON object with a string `error` member, the envelope of every Quillet
+ * error answer. Not so for an HTML page, an empty body or other JSON, such as
+ * a proxy or an ingress default backend in front of Quillet sends.
+ */
+export function isQuilletAnswer(error: unknown): boolean {
+  return error instanceof QuilletError && fromEnvelope.has(error)
+}
+
 /** Turns a non-2xx delivery or management answer into the matching error class. */
 export async function errorFromResponse(res: Response, secret?: string): Promise<QuilletError> {
   let code = `http_${res.status}`
   let message = `Quillet answered ${res.status}`
   let details: Record<string, unknown> = {}
+  let envelope = false
   const text = await res.text().catch(() => '')
   try {
     const body = JSON.parse(text) as Record<string, unknown>
@@ -100,12 +114,18 @@ export async function errorFromResponse(res: Response, secret?: string): Promise
       code = error
       if (typeof sentence === 'string') message = sentence
       details = redactDeep(rest, secret) as Record<string, unknown>
+      envelope = true
     }
   } catch {
     // not JSON: keep the fallback code and message
   }
   message = redact(message, secret)
-  const init = { status: res.status, code, details }
+  const error = errorFor(res, message, { status: res.status, code, details })
+  if (envelope) fromEnvelope.add(error)
+  return error
+}
+
+function errorFor(res: Response, message: string, init: ErrorInit): QuilletError {
   switch (res.status) {
     case 404:
       return new NotFoundError(message, init)
