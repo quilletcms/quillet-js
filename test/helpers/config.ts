@@ -10,6 +10,8 @@ export function testConfig(overrides: Partial<QuilletConfig> = {}): QuilletConfi
     cache: { ...DEFAULTS.cache },
     assets: { ...DEFAULTS.assets },
     retry: { ...DEFAULTS.retry },
+    timeout: DEFAULTS.timeout,
+    fallback: { ...DEFAULTS.fallback },
     ...overrides,
   }
 }

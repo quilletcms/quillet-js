@@ -340,6 +340,34 @@ already, such as one whose publish failed, run `gh workflow run publish.yml -f t
 
 ## Changelog
 
+### 1.3.0
+
+- A read times out: `timeout` (seconds, default 10) bounds each attempt, body included, and a read
+  that runs out throws `TimeoutError`, a `NetworkError` with code `timeout`. The 10-second limit
+  applies to every client, including one that sets nothing; `timeout: 0` restores no limit.
+- An outage can be answered instead of thrown. An outage is a `NetworkError` or a status of 500 or
+  above after the retries; a 4xx is thrown as before. `fallback.stale` keeps the last good answer
+  of up to 1000 reads, through `invalidate()`, and answers it during an outage; a `Snapshot`
+  handed to `createClient` answers reads that have none. For `fallback.backoff` seconds (30 by
+  default) after an outage, a read that has a fallback skips the network. `onFallback` hears each
+  such answer, `q.status()` reports whether the client is degraded, since when, and the last error, and
+  `snapshotKey` names a read's entry in a snapshot. `.quilletrc` takes `timeout` and `fallback`
+  (`stale`, `backoff`, `snapshot`); the Quillet CLI reads the same file and needs version 1.2.1 or
+  later to accept those two keys. With none of these set, a client keeps nothing extra and
+  throws as before. New exports: `TimeoutError`, `snapshotKey`, `FallbackEvent`,
+  `FallbackSource`, `Snapshot` and `ClientStatus`.
+- A read that Quillet itself answered 401, 403, 404 or 410 (a JSON body with a string `error`)
+  drops its last good answer and its snapshot entry until it answers again; the same status from
+  something in front of Quillet, such as a proxy's HTML page, withdraws nothing. Any answer below
+  500 ends an outage.
+- `quillet-sdk snapshot --out <file> [--lake <name>]... [--key <key>]... [--locale <tag>]...`
+  reads each lake and key once per locale with the delivery key and writes a snapshot file; if
+  any read fails it writes nothing and exits 1. Its entries are keyed without the origin, so a
+  client configured with another CMS address reads them. `quillet()` and `quilletNext()` load the
+  file `fallback.snapshot` names (relative to the config file it is written in, or to the working
+  directory when given in code) and refuse one made for another project or environment. New
+  exports from `./node`: `loadSnapshot`, `writeSnapshot` and `WriteSnapshotOptions`.
+
 ### 1.2.0
 
 - Nested data lake paths: against a CMS that delivers them, `q.lake()`'s `fields` is the nested

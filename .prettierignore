@@ -5,3 +5,4 @@ package-lock.json
 openapi.json
 src/api/schema.ts
 docs
+test/fixtures/snapshot.json

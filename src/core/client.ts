@@ -1,23 +1,27 @@
 import { assetUrl, convertAssets, proxyPath, signedUrl, srcset } from './assets.js'
-import { ResponseCache } from './cache.js'
+import { ResponseCache, type CacheEntry } from './cache.js'
 import { errorFromResponse } from './errors.js'
+import { createFallback } from './fallback.js'
 import { applyVars, interpolateValue, type Missing, type Vars } from './interpolate.js'
 import { assertKey, assertLakeName, assertPrefix } from './keys.js'
 import { basicAuth } from './auth.js'
 import { type MarkdownOptions, renderMarkdown } from './markdown.js'
-import { deliveryUrl, requestWithRetry } from './transport.js'
-import type {
-  Document,
-  FolderMeta,
-  FolderNode,
-  Lake,
-  Listing,
-  ListingItem,
-  MarkdownAssetRef,
-  QuilletConfig,
-  ResolveAssetUrl,
-  SearchOptions,
-  SearchResult,
+import { deliveryUrl, readJson, requestWithRetry } from './transport.js'
+import {
+  DEFAULTS,
+  type ClientStatus,
+  type Document,
+  type FolderMeta,
+  type FolderNode,
+  type Lake,
+  type Listing,
+  type ListingItem,
+  type MarkdownAssetRef,
+  type QuilletConfig,
+  type ResolveAssetUrl,
+  type SearchOptions,
+  type SearchResult,
+  type Snapshot,
 } from './types.js'
 
 export interface GetOptions {
@@ -84,7 +88,16 @@ export interface QuilletClient {
   walk<T = unknown>(prefix?: string, options?: WalkOptions): AsyncIterable<WalkEntry<T>>
   tree(prefix?: string, options?: ListOptions): Promise<FolderNode>
   lake<T = Record<string, unknown>>(name: string, options?: LakeOptions): Promise<Lake<T>>
+  /**
+   * Drops what the response cache holds; see the method. The last good answers
+   * kept for `fallback.stale` are not touched.
+   */
   invalidate(key?: string): void
+  /**
+   * Whether the client is answering through an outage, since when, and with
+   * what error (`ClientStatus`). Cheap and synchronous, for a health check.
+   */
+  status(): ClientStatus
   /** `renderMarkdown` with `resolveAssetUrl` already filled in; an option given here wins. */
   renderMarkdown(markdown: string, options?: MarkdownOptions): Promise<string>
   readonly assets: {
@@ -96,8 +109,21 @@ export interface QuilletClient {
 }
 
 export interface ClientDependencies {
-  /** The store to use; `null` turns caching off entirely (the Next entry does this). */
+  /**
+   * The store to use; `null` turns caching off entirely (the Next entry does
+   * this). The outage fallback does not depend on it.
+   */
   cache?: ResponseCache | null
+  /** Answers to serve during an outage when there is no last good one (`QuilletConfig.fallback`). */
+  snapshot?: Snapshot | null
+  /** The clock, in milliseconds since the epoch, for the back-off window and `status()`. */
+  now?: () => number
+  /**
+   * Whether the timeout's abort signal is handed to `fetch`; default true. The
+   * timeout holds either way. The Next entry passes false, because Next reads a
+   * signal as an opt-out of its request memoization.
+   */
+  signal?: boolean
 }
 
 const iso = (at: string | Date | undefined): string | undefined =>
@@ -119,33 +145,71 @@ export function createClient(config: QuilletConfig, deps: ClientDependencies = {
   const fetchImpl = config.fetch ?? globalThis.fetch
   const cache = deps.cache === undefined ? new ResponseCache() : deps.cache
   const authorization = basicAuth(config.key.id, config.key.secret)
+  // A configuration written before these settings existed reads as their defaults.
+  const timeout = config.timeout ?? DEFAULTS.timeout
+  // An explicit `undefined` counts as absent, so the default applies.
+  const ladder = createFallback({
+    stale: config.fallback?.stale ?? DEFAULTS.fallback.stale,
+    backoff: config.fallback?.backoff ?? DEFAULTS.fallback.backoff,
+    snapshot: deps.snapshot ?? null,
+    now: deps.now ?? Date.now,
+    onFallback: config.onFallback,
+  })
 
   /**
    * A stored body is never handed to a caller: the store keeps its own copy and
    * every read answers a fresh one, so a caller that sorts `items` or pushes to
    * `_meta.refs` cannot corrupt what the next read is served.
+   *
+   * Only a cacheable read falls back, or is kept as a last good answer: one
+   * pinned with `at` or made with a preview token asks for something no
+   * fallback holds.
    */
   async function read<T>(url: string, cacheable: boolean): Promise<T> {
     const store = cacheable ? cache : null
     const entry = store?.get(url)
-    if (entry && store!.isFresh(entry, config.cache.ttl)) return structuredClone(entry.body) as T
+    if (entry && store!.isFresh(entry, config.cache.ttl)) {
+      ladder.touch(url)
+      return structuredClone(entry.body) as T
+    }
+    const early = cacheable ? ladder.duringBackoff<T>(url) : undefined
+    if (early) return early.body
+    try {
+      const body = await fromNetwork<T>(url, store, entry)
+      ladder.succeeded(url, body, cacheable)
+      return body
+    } catch (error) {
+      const found = ladder.failed<T>(url, error, cacheable)
+      if (found) return found.body
+      throw error
+    }
+  }
+
+  /** The request and the reading of its answer, under one deadline per attempt. */
+  function fromNetwork<T>(
+    url: string,
+    store: ResponseCache | null,
+    entry: CacheEntry | undefined,
+  ): Promise<T> {
     const headers: Record<string, string> = { authorization, accept: 'application/json' }
     if (entry?.etag) headers['if-none-match'] = entry.etag
-    const res = await requestWithRetry(
+    return requestWithRetry(
       fetchImpl,
       url,
       { method: 'GET', headers },
-      { attempts: config.retry.attempts },
+      { attempts: config.retry.attempts, timeout, signal: deps.signal },
+      async (res) => {
+        if (res.status === 304 && entry && store) {
+          store.set(url, entry.body, entry.etag)
+          return structuredClone(entry.body) as T
+        }
+        if (!res.ok) throw await errorFromResponse(res, config.key.secret)
+        const body = await readJson<T>(res, url)
+        // The store takes the copy, so the caller keeps the body it just parsed.
+        store?.set(url, structuredClone(body), res.headers.get('etag'))
+        return body
+      },
     )
-    if (res.status === 304 && entry && store) {
-      store.set(url, entry.body, entry.etag)
-      return structuredClone(entry.body) as T
-    }
-    if (!res.ok) throw await errorFromResponse(res, config.key.secret)
-    const body = (await res.json()) as T
-    // The store takes the copy, so the caller keeps the body it just parsed.
-    store?.set(url, structuredClone(body), res.headers.get('etag'))
-    return body
   }
 
   async function get<T>(key: string, options: GetOptions = {}): Promise<Document<T>> {
@@ -417,6 +481,7 @@ export function createClient(config: QuilletConfig, deps: ClientDependencies = {
     tree,
     lake,
     invalidate,
+    status: () => ladder.status(),
     renderMarkdown: (markdown, options) =>
       renderMarkdown(markdown, { resolveAssetUrl: resolveMarkdownUrl, ...options }),
     assets: { url: assetUrl, signedUrl, srcset, resolveMarkdownUrl },

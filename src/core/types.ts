@@ -1,4 +1,5 @@
 import type { components, paths } from '../api/schema.js'
+import type { QuilletError } from './errors.js'
 
 type Schemas = components['schemas']
 
@@ -122,6 +123,52 @@ export interface AssetsConfig {
   maxAge: number
 }
 
+/**
+ * What a read is answered from while Quillet cannot be reached (`fallback.stale`
+ * or a snapshot); see `QuilletConfig.fallback`.
+ */
+export type FallbackSource = 'stale' | 'snapshot'
+
+/**
+ * Handed to `onFallback` each time a read is answered from a fallback instead
+ * of the network: where it came from, the request URL it stands in for (which
+ * carries no credential), and the error of the outage it covers — the error
+ * the read would otherwise have thrown.
+ */
+export interface FallbackEvent {
+  source: FallbackSource
+  url: string
+  error: QuilletError
+}
+
+/**
+ * Answers saved ahead of time, for a client that must serve something even when
+ * it has never reached Quillet. `entries` holds one delivery answer per request,
+ * keyed by `snapshotKey` of its URL, so a snapshot made against one origin
+ * serves a client configured with another. `format` is 1.
+ */
+export interface Snapshot {
+  format: 1
+  project: string
+  env: string
+  /** ISO 8601 instant the snapshot was made. */
+  createdAt: string
+  entries: Record<string, unknown>
+}
+
+/**
+ * `client.status()`. `degraded` is true from the first outage until the next
+ * answer below 500 — a good one, or a 4xx such as a 404; `since` is when that
+ * outage began (milliseconds since the epoch) and `lastError` its most recent
+ * error. Such an answer resets all three:
+ * `{ degraded: false, since: null, lastError: null }`.
+ */
+export interface ClientStatus {
+  degraded: boolean
+  since: number | null
+  lastError: QuilletError | null
+}
+
 /** A fully resolved configuration; `createClient` reads nothing else. */
 export interface QuilletConfig {
   apiUrl: string
@@ -133,6 +180,58 @@ export interface QuilletConfig {
   cache: { ttl: number }
   assets: AssetsConfig
   retry: { attempts: number }
+  /**
+   * Seconds one attempt may take, the answer's body included, before it fails
+   * with a `TimeoutError`; 0 means no limit. Default 10. Any finite value of
+   * zero or more is taken: the delay is rounded up to a whole millisecond and
+   * capped at the longest a timer allows (about 24.8 days). A timeout is not
+   * retried, and counts as an outage.
+   */
+  timeout?: number
+  /**
+   * What a read answers while Quillet is down. An outage is a `NetworkError`
+   * (a `TimeoutError` included) or an answer of 500 or above once the retries
+   * are spent; a 4xx is an answer, and is thrown as ever. Any answer below 500
+   * ends an outage. Each part is optional and takes its default when absent.
+   *
+   * - `stale`: keep the last good answer of each read, in memory, and answer it
+   *   during an outage. Default false, and then nothing is kept. At most 1000
+   *   answers are kept, the least recently used dropped first; `invalidate()`
+   *   leaves them alone, since a fallback that a webhook could empty would be
+   *   gone exactly when it is needed.
+   * - `backoff`: seconds after an outage during which a read that has a
+   *   fallback is answered from it without trying the network. A read with
+   *   none still tries. Default 30; 0 tries the network every time.
+   * - `snapshot`: the path of a snapshot file (`quillet-sdk snapshot` writes
+   *   one), answered from when there is no last good answer. `quillet()` and
+   *   `quilletNext()` load it with `loadSnapshot` and refuse one made for
+   *   another project or environment. A relative path written in a config
+   *   file is resolved against the directory of that file; one given in code,
+   *   against the working directory (`cwd`); an absolute one is used as it
+   *   is. `createClient` itself reads only the `Snapshot` it is handed in
+   *   `ClientDependencies.snapshot`.
+   *
+   * A read is answered, in order: from a fresh cache entry; inside the back-off
+   * window, from its fallback; from the network; on an outage, from the last
+   * good answer, then from the snapshot, else the outage's error is thrown. A
+   * read pinned with `at` or made with a `preview` token never falls back and is
+   * never kept.
+   *
+   * A read that Quillet itself answered 401, 403, 404 or 410 is withdrawn: its
+   * last good answer is dropped and its snapshot entry is not used until it
+   * next answers well, so an outage never brings back a page that was
+   * unpublished or a key that lost access. Quillet's own answer is one whose
+   * body is a JSON object with a string `error`; the same status with any other
+   * body (an HTML page from a proxy, an empty body, other JSON) is thrown as
+   * usual and withdraws nothing. A fresh response-cache hit counts as a use of
+   * the last good answer.
+   */
+  fallback?: { stale?: boolean; backoff?: number; snapshot?: string }
+  /**
+   * Called each time a read is answered from a fallback. Code only, like
+   * `fetch`. What it throws is ignored, so a broken listener cannot fail a page.
+   */
+  onFallback?: (event: FallbackEvent) => void
   fetch?: typeof fetch
 }
 
@@ -147,4 +246,9 @@ export const DEFAULTS = {
   cache: { ttl: 0 },
   assets: { mode: 'proxy', path: '/media', proxyPublic: false, maxAge: 300 },
   retry: { attempts: 2 },
-} as const satisfies Pick<QuilletConfig, 'refs' | 'cache' | 'assets' | 'retry'>
+  timeout: 10,
+  fallback: { stale: false, backoff: 30 },
+} as const satisfies Pick<
+  QuilletConfig,
+  'refs' | 'cache' | 'assets' | 'retry' | 'timeout' | 'fallback'
+>

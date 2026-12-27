@@ -27,15 +27,20 @@ export {
   NotFoundError,
   QuilletError,
   RateLimitedError,
+  TimeoutError,
   UnauthorizedError,
 } from './errors.js'
+export { snapshotKey } from './fallback.js'
 export { DEFAULTS } from './types.js'
 export type {
   Asset,
   AssetVariants,
   AssetsConfig,
+  ClientStatus,
   Document,
   DocumentType,
+  FallbackEvent,
+  FallbackSource,
   Folder,
   FolderMeta,
   FolderNode,
@@ -53,5 +58,6 @@ export type {
   SearchHit,
   SearchOptions,
   SearchResult,
+  Snapshot,
   Transport,
 } from './types.js'
